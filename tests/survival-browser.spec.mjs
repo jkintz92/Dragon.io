@@ -199,7 +199,12 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   const reflected = await until(() => a.last().food.some(f => f.id === 'remains:' + b.id) && a.last(), 'defeat created one dragon carcass');
   assert.equal(reflected.food.filter(f => f.id === 'remains:' + b.id).length, 1);
   assert(!reflected.ranks.some(row => row.id === b.id));
-  await b.page.locator('#recap').waitFor({ state: 'visible' });
+  await b.page.bringToFront();
+  await b.page.locator('#recap').waitFor({ state: 'visible', timeout: 10000 }).catch(async error => {
+    const notice = await b.page.locator('#notice').textContent();
+    const messages = b.messages.filter(m => m.type !== 'snapshot').slice(-6);
+    throw new Error('Defeat recap hidden. Lobby notice: ' + notice + '; events: ' + JSON.stringify(messages), { cause: error });
+  });
   assert.match(await b.page.locator('#recap').innerText(), /Defeated by Aster/);
   await b.page.screenshot({ path: 'artifacts/dragon-recap.png' });
   const n = b.messages.length;

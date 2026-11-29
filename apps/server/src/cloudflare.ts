@@ -15,7 +15,7 @@ const activeLimit = 8;
 const tickMs = 1000 / NETWORK.tickHz;
 const inputIdleMs = 60_000;
 const encoder = new TextEncoder();
-interface Peer { id: string | null; count: number; window: number; lastInput: number }
+interface Peer { id: string | null; defeated: boolean; count: number; window: number; lastInput: number }
 
 export default {
   fetch(request: Request, env: Env) {
@@ -50,7 +50,7 @@ export class Island {
     if (this.peers.size >= activeLimit + 4) return new Response('Island busy', { status: 503 });
     const { 0: client, 1: server } = new WebSocketPair();
     const now = Date.now();
-    const peer: Peer = { id: null, count: 0, window: now, lastInput: now };
+    const peer: Peer = { id: null, defeated: false, count: 0, window: now, lastInput: now };
     this.peers.set(server, peer);
     server.accept();
     server.addEventListener('message', event => this.receive(server, peer, event.data));
@@ -105,7 +105,10 @@ export class Island {
     const message = parseClient(raw);
     if (!message) return this.send(ws, { type: 'error', message: 'Invalid message.' });
     if (message.type === 'input') {
-      if (!peer.id) return this.send(ws, { type: 'error', message: 'Join the island first.' });
+      if (!peer.id) {
+        if (!peer.defeated) this.send(ws, { type: 'error', message: 'Join the island first.' });
+        return;
+      }
       if (this.arena.setInput(peer.id, message)) peer.lastInput = now;
       return;
     }
@@ -116,6 +119,7 @@ export class Island {
     if (!region) return this.send(ws, { type: 'error', message: this.arena.players.size >= activeLimit
       ? 'The island is full. Try again shortly.' : 'No quiet hatch site is available. Try again shortly.' });
     peer.id = id;
+    peer.defeated = false;
     peer.lastInput = now;
     this.send(ws, { type: 'welcome', version: VERSION, seed: WORLD_SEED, id, region, yaw: this.arena.players.get(id)!.motion.yaw });
     const snapshot = this.arena.snapshot(id);
@@ -138,6 +142,7 @@ export class Island {
         const defeat = defeats.find(event => event.id === peer.id);
         if (defeat) {
           peer.id = null;
+          peer.defeated = true;
           this.send(ws, { type: 'defeat', recap: defeat.recap });
         } else if (this.arena.tick % (NETWORK.tickHz / NETWORK.snapshotHz) === 0) {
           const snapshot = this.arena.snapshot(peer.id);

@@ -14,7 +14,7 @@ const mime: Record<string, string> = { html: 'text/html; charset=utf-8', css: 't
 
 export async function serve(options: Options) {
   const arena = new Arena(options.capacity);
-  const peers = new Map<WebSocket, { id: string | null; alive: boolean; count: number; window: number }>();
+  const peers = new Map<WebSocket, { id: string | null; defeated: boolean; alive: boolean; count: number; window: number }>();
   const joined = new Map<string, WebSocket>();
   const dtMs = 1000 / NETWORK.tickHz;
   let skipped = 0, maxTickMs = 0;
@@ -65,7 +65,7 @@ export async function serve(options: Options) {
   const error = (ws: WebSocket, message: string) => send(ws, { type: 'error', message });
 
   wss.on('connection', ws => {
-    const peer = { id: null as string | null, alive: true, count: 0, window: performance.now() };
+    const peer = { id: null as string | null, defeated: false, alive: true, count: 0, window: performance.now() };
     peers.set(ws, peer);
     ws.on('error', () => { /* close handler releases the slot. */ });
     ws.on('pong', () => { peer.alive = true; });
@@ -91,7 +91,10 @@ export async function serve(options: Options) {
       const message = parseClient(raw);
       if (!message) return error(ws, 'Invalid message.');
       if (message.type === 'input') {
-        if (!peer.id) return error(ws, 'Join the island first.');
+        if (!peer.id) {
+          if (!peer.defeated) error(ws, 'Join the island first.');
+          return;
+        }
         arena.setInput(peer.id, message);
         return;
       }
@@ -102,6 +105,7 @@ export async function serve(options: Options) {
       if (!region) return error(ws, arena.players.size >= arena.capacity ? 'The island is full. Try again shortly.'
         : 'No quiet hatch site is available. Try again shortly.');
       peer.id = id;
+      peer.defeated = false;
       joined.set(id, ws);
       send(ws, { type: 'welcome', version: VERSION, seed: WORLD_SEED, id, region, yaw: arena.players.get(id)!.motion.yaw });
       const snapshot = arena.snapshot(id);
@@ -131,7 +135,7 @@ export async function serve(options: Options) {
         const ws = joined.get(defeat.id);
         if (!ws) continue;
         const peer = peers.get(ws);
-        if (peer) peer.id = null;
+        if (peer) { peer.id = null; peer.defeated = true; }
         joined.delete(defeat.id);
         send(ws, { type: 'defeat', recap: defeat.recap });
       }
