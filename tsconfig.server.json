@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "erasableSyntaxOnly": true, "rootDir": ".", "outDir": "dist", "lib": ["ES2023"] },
+  "include": ["apps/server/src/**/*.ts", "packages/shared/src/**/*.ts"]
+}

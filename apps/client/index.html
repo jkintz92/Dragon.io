@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151f1a">
+  <title>Dragon Survival</title>
+</head>
+<body>
+  <canvas id="world" tabindex="-1" aria-label="Dragon Survival 3D game"></canvas>
+  <main>
+    <section id="lobby" aria-labelledby="title">
+      <div class="entry">
+        <div class="eyebrow"><span class="crest" aria-hidden="true">◆</span> THE WILD ISLAND</div>
+        <h1 id="title">Dragon<br>Survival</h1>
+        <p class="description">Hunt the island’s wildlife, find freshwater, and grow from hatchling to elder.</p>
+        <form id="join">
+          <label for="name">Dragon name</label>
+          <input id="name" name="name" maxlength="24" placeholder="Leave blank for a guest name" autocomplete="off">
+          <fieldset>
+            <legend>Species</legend>
+            <div class="palettes">
+              <label><input type="radio" name="palette" value="ember" checked><span class="swatch ember"></span>Inferno</label>
+              <label><input type="radio" name="palette" value="jade"><span class="swatch jade"></span>Verdant</label>
+              <label><input type="radio" name="palette" value="storm"><span class="swatch storm"></span>Tempest</label>
+              <label><input type="radio" name="palette" value="ash"><span class="swatch ash"></span>Obsidian</label>
+              <label><input type="radio" name="palette" value="frost"><span class="swatch frost"></span>Frost</label>
+            </div>
+            <p id="species-trait" class="option-detail"></p>
+          </fieldset>
+          <label for="region">Hatch region</label>
+          <select id="region" name="region"></select>
+          <p id="region-detail" class="option-detail"></p>
+          <button class="primary" id="join-button" type="submit">Hatch on the island <span aria-hidden="true">↗</span></button>
+          <p id="notice" role="status"></p>
+        </form>
+      </div>
+      <aside class="region-preview" aria-label="Hatch region map"><canvas id="region-map" width="156" height="142" aria-label="Terrain and broad hatch locations"></canvas><span id="region-map-caption"></span></aside>
+      <footer>LOCAL MULTIPLAYER <i></i> PLAYABLE PROTOTYPE</footer>
+    </section>
+    <section id="recap" class="veil" aria-labelledby="recap-title" hidden>
+      <div class="panel">
+        <h2 id="recap-title">Your life ended</h2>
+        <p id="recap-cause" class="description"></p>
+        <dl id="recap-stats"></dl>
+        <button class="primary" id="rehatch">Hatch again <span aria-hidden="true">↗</span></button>
+        <button class="secondary" id="change">Change species or region</button>
+      </div>
+    </section>
+    <section id="hud" aria-label="Dragon status" hidden>
+      <div class="hud-top">
+        <div class="heading"><span class="crest" aria-hidden="true">◆</span><div><strong>Wild Island</strong><span id="mode">Grounded</span></div></div>
+        <div id="leaderboard" class="leaderboard"><strong>Island rank</strong><ol id="ranking"></ol><span id="personal-rank"></span></div>
+        <div class="presence"><span></span> <span id="players">1 dragon online</span></div>
+      </div>
+      <div id="interaction" hidden><kbd>E</kbd> <span id="interaction-text"></span></div>
+      <div id="spawn-notice" role="status" hidden></div>
+      <div id="reticle" aria-hidden="true">+</div>
+      <div id="edge" role="status" hidden>Open ocean ahead · Turn back toward the island</div>
+      <div class="hud-bottom">
+        <div class="vitals">
+          <div><label for="health">Health</label><progress id="health" max="100" value="100"></progress></div>
+          <strong id="growth-stage">Hatchling</strong>
+          <div><label for="growth">Growth</label><progress id="growth" max="1" value="0"></progress></div>
+          <div><label for="hunger">Food</label><progress id="hunger" max="100" value="100"></progress></div>
+          <div><label for="hydration">Water</label><progress id="hydration" max="100" value="100"></progress></div>
+          <div><label for="stamina">Stamina</label><progress id="stamina" max="100" value="100"></progress></div>
+          <div><label for="breath">Breath</label><progress id="breath" max="100" value="100"></progress></div>
+        </div>
+        <div class="hints"><span><kbd>WASD</kbd> Move</span><span><kbd>F</kbd> <b id="flight-hint">Take off</b></span><span><kbd>C</kbd> Glide</span><span><kbd>Space</kbd> Breath</span><span><kbd>RMB</kbd> Bite</span><span><kbd>E</kbd> Feed / drink</span><span><kbd>Tab</kbd> Rank</span><span><kbd>Esc</kbd> Menu</span></div>
+      </div>
+    </section>
+    <section id="pause" class="veil" aria-labelledby="pause-title" hidden>
+      <div class="panel">
+        <h2 id="pause-title">Flight controls</h2>
+        <p class="description">The island stays live while this menu is open.</p>
+        <div class="instructions">
+          <p><kbd>WASD</kbd> or arrows to move, steer and brake. Hold <kbd>Shift</kbd> to sprint or boost.</p>
+          <p><kbd>F</kbd> takes off or assists landing. Hold <kbd>C</kbd> to glide. Aim with the mouse and zoom with the wheel.</p>
+          <p>Hold <kbd>Space</kbd> or left click to breathe fire. Right click or <kbd>V</kbd> bites.</p>
+          <p>Hold <kbd>E</kbd> near remains to feed or by a freshwater bank to drink. Hold <kbd>Tab</kbd> for the whole leaderboard.</p>
+          <p>If mouse lock is unavailable, hold the middle mouse button and drag to aim.</p>
+        </div>
+        <div class="settings">
+          <label for="sense">Mouse sensitivity <input id="sense" type="range" min=".35" max="2.5" step=".05"></label>
+          <label for="fov">Field of view <input id="fov" type="range" min="50" max="85"></label>
+          <label for="invert">Invert mouse Y <input id="invert" type="checkbox"></label>
+          <label for="shadows">Shadows <input id="shadows" type="checkbox"></label>
+          <label for="resolution">Render resolution <select id="resolution"><option value="auto">Automatic</option><option value="native">Native</option><option value="reduced">Reduced</option></select></label>
+        </div>
+        <button class="primary" id="resume">Resume flight <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+    <div id="hit" aria-hidden="true"></div>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
+

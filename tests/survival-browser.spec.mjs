@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { serve } from '../dist/apps/server/src/net/server.js';
+import { safeGround, shoreWater } from '../dist/apps/server/src/simulation/ecology.js';
+import { LAKES } from '../dist/packages/shared/src/survival.js';
+import { angleDelta, terrainHeight } from '../dist/packages/shared/src/world.js';
+
+const browserPath = process.env.DRAGON_BROWSER ?? [
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/chromium', '/usr/bin/google-chrome'
+].find(path => existsSync(path));
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+async function until(read, description, ms = 10000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const result = read();
+    if (result) return result;
+    await sleep(45);
+  }
+  throw new Error('Timed out: ' + description);
+}
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', { timeout: 145000 }, async t => {
+  const server = await serve({ port: 0, staticRoot: resolve('apps/client/dist') });
+  t.after(() => server.close());
+  assert(browserPath, 'Set DRAGON_BROWSER to an installed Chromium executable');
+  const software = process.env.DRAGON_SOFTWARE_RENDERER === '1';
+  const browser = await chromium.launch({ executablePath: browserPath, headless: true,
+    args: ['--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : []),
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+  t.after(() => browser.close());
+  const errors = [], endpoint = 'http://127.0.0.1:' + server.port;
+  mkdirSync('artifacts', { recursive: true });
+
+  async function guest(name, species) {
+    const context = await browser.newContext({ viewport: { width: 900, height: 650 } });
+    if (software) await context.addInitScript(() => localStorage.setItem('dragon-controls-v1', '{"shadows":false}'));
+    const page = await context.newPage();
+    const messages = [], sent = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', msg => { if (msg.type() === 'error' && !msg.text().includes('404')) errors.push(msg.text()); });
+    page.on('websocket', ws => {
+      if (!ws.url().endsWith('/world')) return;
+      ws.on('framereceived', ({ payload }) => messages.push(JSON.parse(String(payload))));
+      ws.on('framesent', ({ payload }) => sent.push(JSON.parse(String(payload))));
+    });
+    await page.goto(endpoint);
+    assert.equal(await page.locator('input[name=palette]').count(), 5);
+    assert.equal(await page.locator('#region option').count(), 3);
+    await page.locator('#name').fill(name);
+    await page.locator('label').filter({ hasText: species }).click();
+    await page.getByRole('button', { name: 'Hatch on the island' }).click();
+    await page.locator('#hud').waitFor({ state: 'visible' });
+    const welcome = await until(() => messages.find(m => m.type === 'welcome'), 'guest admitted');
+    return { page, messages, id: welcome.id,
+      last: () => messages.findLast(m => m.type === 'snapshot'),
+      input: () => sent.findLast(m => m.type === 'input') ?? { yaw: welcome.yaw, pitch: .01, seq: 0 } };
+  }
+
+  async function focus(guest) {
+    await guest.page.bringToFront();
+    await sleep(140);
+    if (await guest.page.locator('#pause').isVisible()) await guest.page.locator('#resume').click();
+  }
+
+  async function aim(guest, target, pitch = .01) {
+    const motion = guest.last().own.motion;
+    const yaw = Math.atan2(target.x - motion.x, motion.z - target.z);
+    const previous = guest.input();
+    const dx = Math.round(angleDelta(previous.yaw, yaw) / .00225);
+    const dy = Math.round((previous.pitch - pitch) / .00225);
+    if (!dx && !dy) return;
+    await guest.page.evaluate(([x, y]) => {
+      const canvas = document.querySelector('#world');
+      if (document.pointerLockElement !== canvas) canvas.dispatchEvent(new MouseEvent('mousedown', { button: 1 }));
+      document.dispatchEvent(new MouseEvent('mousemove', { movementX: x, movementY: y }));
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 1 }));
+    }, [dx, dy]);
+    await until(() => guest.input().seq > previous.seq, 'mouse intent sampled');
+  }
+
+  async function walk(guest, point, margin = 2) {
+    const end = Date.now() + 18000;
+    await guest.page.keyboard.down('w');
+    try {
+      while (distance(guest.last().own.motion, point) > margin) {
+        if (Date.now() >= end) throw new Error('Unable to navigate to ' + JSON.stringify(point)
+          + ' from ' + JSON.stringify(guest.last().own.motion));
+        await aim(guest, point);
+        await sleep(120);
+      }
+    } finally { await guest.page.keyboard.up('w'); }
+    await until(() => Math.hypot(guest.last().own.motion.vx, guest.last().own.motion.vz) < .4, 'dragon came to a stop');
+  }
+
+  function seen(guest, tick) {
+    return until(() => guest.messages.find(m => m.type === 'snapshot' && m.tick === tick), 'matching authority snapshot');
+  }
+
+  const a = await guest('Aster', 'Inferno');
+  const b = await guest('Fern', 'Verdant');
+  assert.notEqual(a.id, b.id);
+  await until(() => a.last()?.players === 2 && b.last()?.players === 2, 'both dragons in the arena');
+  assert.deepEqual(a.last().ranks, b.last().ranks);
+  assert.equal(a.last().own.kg, 12);
+  await focus(a);
+  const rabbit = a.last().actors.filter(x => x.kind === 'rabbit').sort((x, y) =>
+    distance(x, a.last().own.motion) - distance(y, a.last().own.motion))[0];
+  assert(rabbit);
+  await a.page.keyboard.down('w');
+  let firing = false;
+  const remainsId = 'remains:' + rabbit.id;
+  const deadline = Date.now() + 12500;
+  try {
+    while (!a.last().food.some(f => f.id === remainsId)) {
+      assert(Date.now() < deadline, 'rabbit hunt ended with a kill');
+      const target = a.last().actors.find(x => x.id === rabbit.id);
+      if (!target) { await sleep(90); continue; }
+      const p = a.last().own.motion;
+      const d = distance(target, p);
+      await aim(a, target, Math.atan2(target.y + .36 - p.y - 2.42, Math.max(3, d - 2.24)));
+      if (d < 21 && !firing) { await a.page.keyboard.down('Space'); firing = true; }
+      await sleep(115);
+    }
+  } finally {
+    await a.page.keyboard.up('Space');
+    await a.page.keyboard.up('w');
+  }
+  assert.equal(a.last().own.nutrition, 0, 'kill itself gave no growth');
+  const corpse = a.last().food.find(f => f.id === remainsId);
+  const mirrored = await seen(b, a.last().tick);
+  assert.deepEqual(mirrored.food.find(f => f.id === remainsId), corpse);
+  await walk(a, corpse, 2);
+  await a.page.locator('#interaction').waitFor({ state: 'visible' });
+  assert.match(await a.page.locator('#interaction').innerText(), /Feed on Rabbit/);
+  await a.page.keyboard.down('e');
+  await until(() => a.last().own.nutrition >= 2, 'first dragon ate from real carcass');
+  await a.page.keyboard.up('e');
+  const after = await until(() => a.last().own.nutrition > 0 && a.last().food.some(f => f.id === remainsId) && a.last(), 'partly eaten carcass');
+  assert(after.own.kg > 12 && after.own.hunger > 98);
+  assert.equal(after.ranks[0].id, a.id);
+  const shared = await seen(b, after.tick);
+  assert.deepEqual(shared.ranks, after.ranks);
+  assert.deepEqual(shared.food, after.food);
+  console.log('Hunted a live rabbit and replicated partial feeding, growth, and rank');
+
+  await focus(b);
+  await walk(b, corpse, 2.7);
+  await b.page.keyboard.down('e');
+  await until(() => b.last().own.nutrition > 0 && !b.last().food.some(f => f.id === remainsId), 'second dragon exhausted the food');
+  await b.page.keyboard.up('e');
+  assert(Math.abs(a.last().own.nutrition + b.last().own.nutrition - corpse.initial) < .001);
+
+  const lake = LAKES[0];
+  const banks = [];
+  for (let x = lake.x - 18; x <= lake.x - 7; x++) for (let z = lake.z - 6; z <= lake.z + 6; z++) {
+    const point = { x, z, y: terrainHeight(x, z) };
+    if (safeGround(x, z, b.last().own.scale) && shoreWater(point)) banks.push(point);
+  }
+  const bank = banks.sort((l, r) => distance(l, { x: 25, z: 110 }) - distance(r, { x: 25, z: 110 }))[0];
+  assert(bank);
+  await walk(b, { x: 5, z: 94 }, 3);
+  await walk(b, { x: 17, z: 105 }, 2);
+  await walk(b, bank, .85);
+  await until(() => b.last().own.interaction?.kind === 'drink', 'server identified freshwater bank');
+  await b.page.screenshot({ path: 'artifacts/dragon-freshwater.png' });
+  const thirst = b.last().own.hydration;
+  await b.page.keyboard.down('e');
+  await until(() => b.last().own.hydration > Math.min(99, thirst + 3), 'water reserve replenished');
+  await b.page.keyboard.up('e');
+  console.log('Second dragon finished the carcass and drank by Coastwater');
+
+  await focus(a);
+  await walk(a, { x: 6, z: 93 }, 3);
+  await walk(a, { x: 17, z: 103 }, 2.7);
+  const bMotion = b.last().own.motion;
+  const aMotion = a.last().own.motion, scale = a.last().own.scale;
+  await aim(a, bMotion, Math.atan2(bMotion.y + b.last().own.scale * 1.25 - aMotion.y - scale * 2.42,
+    Math.max(2, distance(aMotion, bMotion) - scale * 2.24)));
+  const deadlineAttack = Date.now() + 14000;
+  await a.page.keyboard.down('Space');
+  try {
+    while (!b.messages.some(m => m.type === 'defeat')) {
+      assert(Date.now() < deadlineAttack, 'fire defeated the other dragon');
+      await sleep(115);
+    }
+  } finally { await a.page.keyboard.up('Space'); }
+  const defeated = b.messages.find(m => m.type === 'defeat').recap;
+  assert.equal(defeated.cause, 'combat');
+  assert.equal(defeated.by, 'Aster');
+  assert(defeated.kg > 12);
+  const reflected = await until(() => a.last().food.some(f => f.id === 'remains:' + b.id) && a.last(), 'defeat created one dragon carcass');
+  assert.equal(reflected.food.filter(f => f.id === 'remains:' + b.id).length, 1);
+  assert(!reflected.ranks.some(row => row.id === b.id));
+  await b.page.locator('#recap').waitFor({ state: 'visible' });
+  assert.match(await b.page.locator('#recap').innerText(), /Defeated by Aster/);
+  await b.page.screenshot({ path: 'artifacts/dragon-recap.png' });
+  const n = b.messages.length;
+  await b.page.getByRole('button', { name: 'Hatch again' }).click();
+  const reborn = await until(() => b.messages.slice(n).find(m => m.type === 'snapshot'), 'new life after recap');
+  assert.notEqual(reborn.own.id, b.id);
+  assert.equal(reborn.own.kg, 12);
+  assert.equal(reborn.own.stage, 'Hatchling');
+  assert.equal(reborn.own.nutrition, 0);
+  assert.equal(reborn.own.health, reborn.own.healthMax);
+  assert.deepEqual(errors, []);
+});
+
