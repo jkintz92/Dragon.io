@@ -27,15 +27,16 @@ async function until(read, description, ms = 10000) {
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', { timeout: 145000 }, async t => {
-  const server = await serve({ port: 0, staticRoot: resolve('apps/client/dist') });
-  t.after(() => server.close());
+  const external = process.env.DRAGON_TEST_URL;
+  const server = external ? null : await serve({ port: 0, staticRoot: resolve('apps/client/dist') });
+  if (server) t.after(() => server.close());
   assert(browserPath, 'Set DRAGON_BROWSER to an installed Chromium executable');
   const software = process.env.DRAGON_SOFTWARE_RENDERER === '1';
   const browser = await chromium.launch({ executablePath: browserPath, headless: true,
     args: ['--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : []),
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   t.after(() => browser.close());
-  const errors = [], endpoint = 'http://127.0.0.1:' + server.port;
+  const errors = [], endpoint = external ?? 'http://127.0.0.1:' + server?.port;
   mkdirSync('artifacts', { recursive: true });
 
   async function guest(name, species) {

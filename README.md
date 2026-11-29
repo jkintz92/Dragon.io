@@ -60,3 +60,16 @@ The browser suite uses an installed Chromium browser and isolated guest profiles
 - `packages/shared` contains versioned protocol, tuning, terrain and shared movement.
 - The [handoff](CODEX_HANDOFF.md) defines the full design. See the [roadmap](docs/ROADMAP.md), [decision log](docs/DESIGN_DECISIONS.md), [known issues](docs/KNOWN_ISSUES.md) and [asset manifest](assets/ASSET_LICENSES.md).
 
+
+## Cloudflare deployment
+
+The Git-linked Worker is [dragon-io](https://dragon-io.james-kintzing.workers.dev). Its root Wrangler configuration builds the workspace, serves the Vite assets, and routes `/world` and `/health` to one SQLite-backed Durable Object. This class is eligible for Workers Free. The Cloudflare arena admits eight simultaneous dragons, ticks while sockets are connected, and drops idle connections after 60 seconds. Guest lives and world state remain in memory and reset if the object restarts.
+
+Run local Cloudflare emulation and a two-browser smoke test in separate shells:
+
+```sh
+npx --yes wrangler@4.169.1 dev --ip 127.0.0.1 --port 8791
+node tools/smoke-cloudflare.mjs http://127.0.0.1:8791
+```
+
+Use the production origin as the smoke test argument after a successful production build. The complete survival browser test can also target a fresh Wrangler arena through the `DRAGON_TEST_URL` environment variable.
