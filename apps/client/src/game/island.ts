@@ -301,8 +301,10 @@ function vegetation(scene: T.Scene) {
       dummy.position.set(plant.x, plant.y, plant.z);
       dummy.rotation.set(0, plant.variant * Math.PI * 2, 0);
       for (const mesh of meshes) {
-        dummy.scale.setScalar(plant.size * (phase === 'fallen' ? (mesh === trunk ? .13 : .002)
-          : phase === 'sprout' ? .22 : 1));
+        if (phase === 'fallen') {
+          const log = mesh === trunk;
+          dummy.scale.set(plant.size * .88, plant.size * (log ? .29 : .12), plant.size * .88);
+        } else dummy.scale.setScalar(plant.size * (phase === 'sprout' ? .22 : 1));
         dummy.updateMatrix();
         mesh.setMatrixAt(index, dummy.matrix);
         mesh.instanceMatrix.needsUpdate = true;

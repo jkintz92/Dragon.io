@@ -69,3 +69,7 @@ The linked Workers Free build succeeded on GitHub commit `bb16f6a`. On the publi
 - Type checking, the build, and all 29 automated tests passed. The new combat tests verify confirmed hit amounts, health concealment, directional wing injuries, safe gliding with an injured wing, the rear tail strike, buffet displacement, one committed dive hit, and collision cooldowns. They also verify hydration from lake, river, and open-ocean surfaces.
 - All four Chromium browser suites passed with independent multiplayer guests. Both guests saw the same health decrease on the same tick. The attack preview appeared before the shot. The impact flash and optional damage number appeared on contact. The survival run exercised hunting, shared finite feeding, carry and drop, ground drinking, river drinking while swimming, and the observer's drinking animation.
 - Reviewed rendered combat, impact and river cues at desktop test resolutions. See [balance measurements](BALANCING.md) for the growth and species matchups.
+
+## Compact dragons and feeding
+
+The automated suite checks old checkpoint conversion, standing-height–based plant flattening and regrowth, and the exact consumption rate at the edge of a large carcass. The Chromium multiplayer test checks that a freshly hunted carcass is replicated, the feeding meter drops from full, and two dragons can share a single finite food budget.

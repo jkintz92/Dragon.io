@@ -11,7 +11,7 @@ function duel(first: Palette, second: Palette, ratio: number) {
   const players = ['a', 'b'].map(id => arena.players.get(id)!);
   for (const [index, life] of players.entries()) {
     life.nutrition = GROWTH.nutritionK * (ratio ** (1 / GROWTH.exponent) - 1);
-    life.scale = Math.cbrt(ratio);
+    life.scale = GROWTH.hatchScale * Math.cbrt(ratio);
     life.health = life.healthMax = COMBAT.healthMax * SPECIES[life.palette].health * ratio ** .55;
     life.motion = onGround(1, index ? 90 - 8 * life.scale : 90, index ? Math.PI : 0);
   }

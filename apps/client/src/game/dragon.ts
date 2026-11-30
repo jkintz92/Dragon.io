@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { Actor } from '../../../../packages/shared/src/protocol.ts';
 import type { Palette } from '../../../../packages/shared/src/tuning.ts';
+import { GROWTH } from '../../../../packages/shared/src/survival.ts';
 import { COMBAT } from '../../../../packages/shared/src/tuning.ts';
 import { clamp, heading, lerp, randomFrom } from '../../../../packages/shared/src/world.ts';
 
@@ -383,7 +384,7 @@ export class DragonView {
       && this.lastEffigy.hit === a.hit && this.lastEffigy.alive === a.alive && Math.abs(this.open - .21) < .002) return;
     if (this.kind === 'effigy') this.lastEffigy = a;
     const ease = 1 - Math.exp(-dt * 8);
-    const age = clamp(Math.log(a.scale) / 1.45, 0, 1);
+    const age = clamp(Math.log(a.scale / (this.kind === 'dragon' ? GROWTH.hatchScale : 1)) / 1.45, 0, 1);
     const shape = this.profile;
     const adultJaw = 1.03 - age * .18;
     this.torsoRig.scale.set(shape.ribs * (1 + age * .11), 1 + age * .043, 1 + age * .06);

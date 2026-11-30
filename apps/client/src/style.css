@@ -104,7 +104,7 @@ select { font: inherit; font-size: .82rem; color: #f2ebd9; padding: 6px 8px; bor
 #hunger { --meter: #ccaa73; } #hydration { --meter: #87b6d6; } #growth { --meter: #b2c284; }
 #interaction, #spawn-notice { position: absolute; left: 50%; transform: translateX(-50%); background: #14201ceb;
   border: 1px solid var(--border); color: #f6ebd0; font-size: .83rem; padding: 5px 10px; border-radius: 4px; text-align: center; }
-#interaction { top: 58%; }
+#interaction { top: 58%; z-index: 2; }
 #spawn-notice { top: 13%; }
 .leaderboard { margin-left: auto; background: #14201cde; border: 1px solid var(--border); border-radius: 5px;
   min-width: 180px; max-width: min(275px, 34vw); font-size: .72rem; padding: 7px 11px; }
@@ -235,3 +235,17 @@ select { font: inherit; font-size: .82rem; color: #f2ebd9; padding: 6px 8px; bor
 }
 .breath-contact { rotate: 45deg; width: 9px; height: 9px; }
 .strike-contact { border-radius: 50%; border-color: #b2e9ff; }
+
+#interaction[data-kind="feed"] { min-width: 158px; border: 1px solid #93734c; }
+#interaction.feeding { border-color: #f1bf7a; }
+#meal-detail { margin-top: .45rem; }
+#meal-detail progress {
+  appearance: none; display: block; width: 100%; height: 6px; border: 0;
+  border-radius: 12px; overflow: hidden; background: #544035; accent-color: #e4b975;
+}
+#meal-detail progress::-webkit-progress-bar { background: #544035; }
+#meal-detail progress::-webkit-progress-value { background: #e4b975; border-radius: 0; }
+#meal-detail progress::-moz-progress-bar { background: #e4b975; }
+#meal-detail div { display: flex; justify-content: space-between; gap: .75rem; margin-top: .17rem; font-size: .70rem; }
+#meal-eaten-text { color: #c8ad98; }
+#meal-left-text { color: #f1c58a; }

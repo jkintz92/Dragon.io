@@ -2,10 +2,11 @@ import { ACTION } from './protocol.ts';
 import type { Input, Motion } from './protocol.ts';
 import { ISLAND, MOTION as M, NETWORK } from './tuning.ts';
 import type { Palette } from './tuning.ts';
-import { SPECIES } from './survival.ts';
+import { GROWTH, SPECIES } from './survival.ts';
 import { ENV, skyAt, thermalLift, weatherLift } from './environment.ts';
 import type { Traversal } from './environment.ts';
-import { angleDelta, blocked, clamp, dryLand, heading, terrainHeight, terrainSlope, waterLevel } from './world.ts';
+import type { Obstacle } from './world.ts';
+import { angleDelta, blocked, clamp, dryLand, foliageHeight, heading, terrainHeight, terrainSlope, waterLevel } from './world.ts';
 
 export const STEP = 1 / NETWORK.tickHz;
 const approach = (a: number, b: number, step: number) => a + clamp(b - a, -step, step);
@@ -23,7 +24,7 @@ function steerGround(s: Motion, input: Input, scale: number, dt: number, traits:
   const magnitude = Math.hypot(input.forward, input.side);
   const sprint = magnitude > 0 && s.stamina > 5 && Boolean(input.buttons & ACTION.sprint) && !s.crouched && !traversal?.carried;
   const aim = magnitude > 0 ? input.yaw + Math.atan2(input.side, input.forward) : input.yaw;
-  s.yaw = turn(s.yaw, input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet) ? input.yaw : aim, M.groundTurn * traits.turn * dt / Math.sqrt(scale));
+  s.yaw = turn(s.yaw, input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet) ? input.yaw : aim, M.groundTurn * traits.turn * dt / Math.sqrt(scale / GROWTH.hatchScale));
   s.pitch = approach(s.pitch, 0, M.pitchTurn * dt);
   s.bank = approach(s.bank, 0, M.pitchTurn * dt);
   const speed = (sprint ? M.sprintSpeed : M.walkSpeed) * Math.min(magnitude, 1) * traits.speed * (s.crouched ? .48 : 1) * (traversal?.carried ? ENV.carriedSpeed : 1) * (1 - (traversal?.chill ?? 0));
@@ -41,7 +42,8 @@ function steerAir(s: Motion, input: Input, scale: number, dt: number, traits: ty
   const power = !gliding && !landing;
   const aiming = input.yaw + input.side * 0.59;
   const wing = traversal?.wing ?? 0;
-  const agility = M.airTurn * traits.turn * dt * (1 - wing * .52) / Math.sqrt(scale);
+  const size = scale / GROWTH.hatchScale;
+  const agility = M.airTurn * traits.turn * dt * (1 - wing * .52) / Math.sqrt(size);
   const yawChange = clamp(angleDelta(s.yaw, aiming), -agility, agility);
   s.yaw = turn(s.yaw, aiming, agility);
   const boost = power && Boolean(input.buttons & ACTION.sprint) && s.stamina > 4;
@@ -55,8 +57,8 @@ function steerAir(s: Motion, input: Input, scale: number, dt: number, traits: ty
   const accel = (input.forward < 0 || landing ? M.airBrake : M.airAcceleration) * dt;
   const wind = traversal ? skyAt(traversal.tick) : undefined;
   const load = (traversal?.carried ? ENV.carriedSpeed : 1) * (1 - wing * .32) * (1 - (traversal?.chill ?? 0));
-  s.vx = approach(s.vx, direction.x * targetSpeed * traits.speed * (1 + .12 * Math.log(scale)) * load + (wind?.windX ?? 0), accel);
-  s.vz = approach(s.vz, direction.z * targetSpeed * traits.speed * (1 + .12 * Math.log(scale)) * load + (wind?.windZ ?? 0), accel);
+  s.vx = approach(s.vx, direction.x * targetSpeed * traits.speed * (1 + .12 * Math.log(size)) * load + (wind?.windX ?? 0), accel);
+  s.vz = approach(s.vz, direction.z * targetSpeed * traits.speed * (1 + .12 * Math.log(size)) * load + (wind?.windZ ?? 0), accel);
   const sink = landing ? -M.landingSink : gliding
     ? -M.glideSink + 13 * Math.min(0, s.pitch) : s.pitch * 17 * (s.pitch > 0 ? 1 - wing * .75 : 1) - 0.25;
   const updraft = landing ? 0 : thermalLift(s.x, s.z, s.y - Math.max(terrainHeight(s.x, s.z), waterLevel(s.x, s.z))) * weatherLift(wind);
@@ -64,7 +66,7 @@ function steerAir(s: Motion, input: Input, scale: number, dt: number, traits: ty
   const drain = power ? M.flightDrain + (boost ? M.boostDrain : 0)
     + M.climbDrain * Math.max(0, s.pitch) + 2 * Math.max(0, input.forward) : 0;
   const recover = landing || (gliding && s.stamina > 0.5 && Boolean(input.buttons & ACTION.glide));
-  s.stamina = clamp(s.stamina + ((recover ? M.glideRecovery : 0) + (gliding ? updraft * .64 : 0) - drain / (traits.endurance * (1 + .32 * Math.log(scale)))) * dt, 0, M.staminaMax);
+  s.stamina = clamp(s.stamina + ((recover ? M.glideRecovery : 0) + (gliding ? updraft * .64 : 0) - drain / (traits.endurance * (1 + .32 * Math.log(size)))) * dt, 0, M.staminaMax);
 }
 
 function steerSwim(s: Motion, input: Input, dt: number, traversal?: Traversal) {
@@ -81,7 +83,8 @@ function steerSwim(s: Motion, input: Input, dt: number, traversal?: Traversal) {
   s.stamina = clamp(s.stamina + (amount ? -ENV.swimDrain : .45) * dt, 0, M.staminaMax);
 }
 
-function resolve(s: Motion, scale: number, dt: number, gone?: ReadonlySet<number>) {
+function resolve(s: Motion, scale: number, dt: number, traversal?: Traversal) {
+  const gone = traversal?.gone;
   const radius = M.bodyRadius * scale;
   const steps = Math.max(1, Math.ceil(Math.hypot(s.vx, s.vy, s.vz) * dt / M.sweepStep));
   const step = dt / steps;
@@ -97,11 +100,18 @@ function resolve(s: Motion, scale: number, dt: number, gone?: ReadonlySet<number
     const groundLegal = wet || surface - Math.max(current, swimming ? waterLevel(s.x, s.z) : -Infinity)
       <= M.slopeLimit * Math.hypot(nx - s.x, nz - s.z) + (swimming ? .24 : .045);
     const foot = ground || swimming ? Math.max(surface, wet ? waterLevel(nx, nz) : -Infinity) + .06 : Math.max(s.y, s.y + s.vy * step) + .12;
-    const intersects = blocked(nx, foot, nz, radius, bodyHeight, false, gone, Boolean(s.crouched));
+    const flattened: Obstacle[] = [];
+    const stomping = ground && !wet && !s.crouched && Math.hypot(s.vx, s.vz) > .65;
+    const intersects = blocked(nx, foot, nz, radius, bodyHeight, false, gone, Boolean(s.crouched), stomping ? plant => {
+      if (s.y + 2.7 * scale <= plant.y + foliageHeight(plant)) return false;
+      flattened.push(plant);
+      return true;
+    } : undefined);
     const hitHill = !ground && !swimming && surface > s.y + Math.max(0.6, s.vy * step + 0.45);
     if (inside && !intersects && (ground || swimming ? groundLegal : !hitHill)) {
       s.x = nx;
       s.z = nz;
+      if (traversal?.flatten) flattened.forEach(traversal.flatten);
     } else {
       s.vx *= 0.28;
       s.vz *= 0.28;
@@ -168,7 +178,7 @@ export function move(previous: Motion, input: Input, scale: number, dt = STEP, p
   if (s.mode === 'ground') steerGround(s, input, scale, dt, SPECIES[palette], traversal);
   else if (s.mode === 'swim') steerSwim(s, input, dt, traversal);
   else steerAir(s, input, scale, dt, SPECIES[palette], traversal);
-  resolve(s, scale, dt, traversal?.gone);
+  resolve(s, scale, dt, traversal);
   return s;
 }
 

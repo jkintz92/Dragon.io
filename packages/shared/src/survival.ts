@@ -34,12 +34,12 @@ export const NEEDS = {
   activityDrain: 1.29, growthHungerDemand: .17, growthThirstDemand: .10, hungerFromNutrition: 3.2, drinkPerSecond: 46, drinkRange: 3.25,
   starveDamagePerSecond: 5.5, dehydrationDamagePerSecond: 8.5,
   recoveryFractionPerSecond: .016, recoveryMinReserve: 38, recoveryDelaySeconds: 7,
-  interactionSpeed: 4.5, feedRange: 4, nutritionPerSecond: 7.5, initialHunger: 100,
+  interactionSpeed: 4.5, nutritionPerSecond: 11.25, initialHunger: 100,
   initialHydration: 100, carcassSeconds: 105, dragonNutritionFraction: .34,
   spawnClearance: 16, spawnCombatClearance: 34, spawnCombatSeconds: 6
 } as const;
 
-export const GROWTH = { hatchKg: 12, nutritionK: 52, exponent: .83 } as const;
+export const GROWTH = { hatchKg: 12, hatchScale: .39, nutritionK: 52, exponent: .83 } as const;
 export const STAGES = [
   { name: 'Hatchling', ratio: 1 }, { name: 'Juvenile', ratio: 3 }, { name: 'Subadult', ratio: 12 },
   { name: 'Adult', ratio: 40 }, { name: 'Elder', ratio: 120 }
@@ -52,7 +52,7 @@ export function growth(nutrition: number) {
   while (index + 1 < STAGES.length && ratio >= STAGES[index + 1].ratio) index++;
   const stage = STAGES[index];
   const next = STAGES[index + 1];
-  return { ratio, kg: GROWTH.hatchKg * ratio, scale: Math.cbrt(ratio), stage: stage.name,
+  return { ratio, kg: GROWTH.hatchKg * ratio, scale: GROWTH.hatchScale * Math.cbrt(ratio), stage: stage.name,
     nextStage: next?.name ?? null, progress: next ? (ratio - stage.ratio) / (next.ratio - stage.ratio) : 1 };
 }
 

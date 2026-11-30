@@ -24,7 +24,7 @@ Open [the compiled game](http://127.0.0.1:8787). The authority binds to IPv4 loo
 
 ### First hunt
 
-Start in South Coast and look for rabbits in and around the meadow. Aim down toward small prey, hold breath from a distance, or bite up close. Approach the remains and hold **E** when you see the feeding prompt. A kill leaves food. Each bite from the carcass grants nutrition even when your food reserve is full. Hold **E** at the blue ripple to drink from a lake, river, or the ocean. You can also drink while swimming. Wolves pursue small dragons, and injured cattle can charge.
+Start in South Coast and look for rabbits in and around the meadow. Aim down toward small prey, hold breath from a distance, or bite up close. Hold **E** when the remains are within bite reach. The feeding meter shows the portion already eaten and the food still available. A kill leaves food. Each bite from the carcass grants nutrition even when your food reserve is full. Hold **E** at the blue ripple to drink from a lake, river, or the ocean. You can also drink while swimming. Wolves pursue small dragons, and injured cattle can charge.
 
 | Input | Action |
 | --- | --- |
@@ -52,7 +52,7 @@ The amber breath guides and blue bite arc show reach. A smaller marker on a crea
 
 Look for rising air streams and glide through them to climb and recover stamina. Walking or landing in deep water starts swimming. Head for a gentle bank or take off with F if you have enough stamina. Carrying prey slows you and occupies your mouth. Resting restores health faster with enough food and water, especially at natural nests. Crouch in dense brush or take a low rock passage to break line of sight.
 
-The map shows permanent terrain and landmarks, freshwater, and your own position. Footprints and audible roars are local cues. The weather and 35-minute day follow the island clock. Give the glowing cinder vents a wide berth.
+The map shows permanent terrain and landmarks, freshwater, and your own position. Footprints and audible roars are local cues. The weather and 35-minute day follow the island clock. Walk into plants shorter than your dragon to flatten them. Knocked-down plants sprout again. Give the glowing cinder vents a wide berth.
 
 ## Save and continue
 
@@ -84,7 +84,7 @@ The browser suite uses an installed Chromium browser and isolated guest profiles
 
 ## Cloudflare deployment
 
-The currently published [dragon-io Worker](https://dragon-io.james-kintzing.workers.dev) runs the Milestone 2 deployment. The local Wrangler configuration in this workspace builds the newer prototype, serves the Vite assets and routes `/world`, `/health`, and `/guest` to an eight-slot SQLite-backed Durable Object. It uses the same guest/save logic as the local Node server.
+The [dragon-io Worker](https://dragon-io.james-kintzing.workers.dev) deploys from the linked GitHub main branch. The Wrangler configuration builds the game, serves the Vite assets and routes `/world`, `/health`, and `/guest` to an eight-slot SQLite-backed Durable Object. It uses the same guest/save logic as the local Node server.
 
 Run local Cloudflare emulation and a two-browser smoke test in separate shells:
 

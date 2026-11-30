@@ -1,7 +1,7 @@
 import type { SkyState } from '../../../../packages/shared/src/environment.ts';
 import { STEP } from '../../../../packages/shared/src/movement.ts';
 import type { Actor, Motion } from '../../../../packages/shared/src/protocol.ts';
-import { NEEDS, REGIONS, WILDLIFE } from '../../../../packages/shared/src/survival.ts';
+import { GROWTH, NEEDS, REGIONS, WILDLIFE } from '../../../../packages/shared/src/survival.ts';
 import type { Wildlife } from '../../../../packages/shared/src/survival.ts';
 import { WORLD_SEED } from '../../../../packages/shared/src/tuning.ts';
 import type { Point } from '../../../../packages/shared/src/world.ts';
@@ -110,7 +110,8 @@ export function wildlifeMotion<T extends Threat>(animal: Threat, home: Habitat, 
     }
   }
   const defensive = (home.kind === 'cattle' || home.kind === 'boar') && animal.health < species.health * .85;
-  const confront = nearest && (predator && nearest.scale < (home.kind === 'wolf' ? 1.66 : 1.85) || defensive && nearest.scale < 1.42);
+  const threatSize = nearest?.kind === 'dragon' ? nearest.scale / GROWTH.hatchScale : nearest?.scale ?? 0;
+  const confront = nearest && (predator && threatSize < (home.kind === 'wolf' ? 1.66 : 1.85) || defensive && threatSize < 1.42);
   const phase = home.id * 2.619 + Math.floor(time / 9 + home.id * .111) * 1.47;
   const exit = Math.hypot(s.x - home.x, s.z - home.z);
   const dx = home.x - s.x, dz = home.z - s.z;
@@ -165,17 +166,17 @@ export function wildlifeMotion<T extends Threat>(animal: Threat, home: Habitat, 
   return undefined;
 }
 
-export function shoreWater(s: Point, scale = 1, gone?: ReadonlySet<number>) {
+export function shoreWater(s: Point, scale: number = GROWTH.hatchScale, gone?: ReadonlySet<number>) {
   const under = surfaceWater(s.x, s.z);
   if (under && Math.abs(s.y - under.level) < .48 * scale + .25) return under;
-  const reach = NEEDS.drinkRange * Math.min(1.45, Math.sqrt(scale));
+  const reach = NEEDS.drinkRange * Math.min(1.45, Math.sqrt(scale / GROWTH.hatchScale));
   for (const factor of [.33, .67, 1]) for (let i = 0; i < 16; i++) {
     const angle = i * Math.PI / 8;
     const x = s.x + Math.sin(angle) * reach * factor;
     const z = s.z + Math.cos(angle) * reach * factor;
     const water = surfaceWater(x, z);
     if (water && Math.abs(s.y - water.level) < 1.55 + scale * .70
-      && lineClear({ ...s, y: s.y + .82 * scale }, { x, y: water.level + .16, z }, .08, false, gone)) return water;
+      && lineClear({ ...s, y: s.y + Math.max(.66, .82 * scale) }, { x, y: water.level + .16, z }, .08, false, gone)) return water;
   }
 }
 

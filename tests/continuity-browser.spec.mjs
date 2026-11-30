@@ -33,13 +33,15 @@ test('the browser restores the same saved dragon and preferences after restart',
   });
   assert(browserPath);
   let browser = await chromium.launch({ executablePath: browserPath, headless: true,
-    args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling'] });
+    args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
   t.after(() => browser.close());
   let origin = 'http://127.0.0.1:' + server.port;
   let context = await browser.newContext({ viewport: { width: 920, height: 690 } });
   const errors = [];
   async function observe(profile) {
     const page = await profile.newPage();
+    await page.addInitScript(() => localStorage.setItem('dragon-controls-v1', '{"shadows":false,"resolution":"reduced"}'));
     const snapshots = [], events = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
@@ -101,7 +103,7 @@ test('the browser restores the same saved dragon and preferences after restart',
   await server.close();
   server = await serve({ ...options, port });
   origin = 'http://127.0.0.1:' + server.port;
-  browser = await chromium.launch({ executablePath: browserPath, headless: true, args: ['--enable-unsafe-swiftshader'] });
+  browser = await chromium.launch({ executablePath: browserPath, headless: true, args: ['--enable-unsafe-swiftshader', '--disable-renderer-backgrounding'] });
   context = await browser.newContext({ storageState: newProfile });
   const restored = await observe(context);
   await restored.page.locator('#continue-dragon').click();
@@ -109,8 +111,15 @@ test('the browser restores the same saved dragon and preferences after restart',
   assert.equal(resumed.own.id, initial.own.id);
   assert.equal(resumed.own.kg, last.kg);
   assert.equal(await restored.page.locator('[data-key=flight]').innerText(), 'T');
+  await restored.page.bringToFront();
+  await restored.page.locator('#hud').waitFor({ state: 'visible' }).catch(async error => {
+    throw new Error('Restored HUD hidden. Notice: ' + await restored.page.locator('#notice').textContent()
+      + ' Recent events: ' + JSON.stringify(restored.events.slice(-3).map(event => [event.type, event.code, event.message, event.recap?.cause]))
+      + ' Browser errors: ' + errors.join(', '), { cause: error });
+  });
+  if (await restored.page.locator('#pause').isVisible()) await restored.page.locator('#resume').click();
   await restored.page.keyboard.down('t');
-  await eventually(() => restored.snapshots.at(-1)?.own.motion.mode === 'flight', 'rebound flight action');
+  await eventually(() => restored.snapshots.some(frame => frame.own.motion.mode === 'flight'), 'rebound flight action');
   await restored.page.keyboard.up('t');
   await restored.page.close();
   const reconnect = await observe(context);

@@ -49,7 +49,7 @@ test('a true kill creates one finite carcass and two simultaneous feeders conser
   world.join('b', 'Second', 'jade');
   const rabbit = world.animals.get(-1)!;
   const spot = rabbit.motion;
-  world.players.get('a')!.motion = onGround(spot.x, spot.z + 9);
+  world.players.get('a')!.motion = onGround(spot.x, spot.z + 5);
   for (let i = 0; i < 56 && !world.food.has('remains:' + rabbit.id); i++) {
     const a = world.players.get('a')!;
     const x = rabbit.motion.x - a.motion.x, z = rabbit.motion.z - a.motion.z;
@@ -77,7 +77,7 @@ test('a true kill creates one finite carcass and two simultaneous feeders conser
   assert(a.nutrition > 0 && b.nutrition > 0);
   assert(a.hunger > 99 && b.hunger > 41);
   assert(Math.abs(a.health / a.healthMax - .51) < .001);
-  assert(a.scale > 1 && a.scale === growth(a.nutrition).scale);
+  assert(a.scale > GROWTH.hatchScale && a.scale === growth(a.nutrition).scale);
   assert.deepEqual(world.snapshot('a')!.ranks, world.snapshot('b')!.ranks);
   const earned = a.nutrition;
   for (let i = 0; i < 40; i++) world.step();
@@ -128,7 +128,7 @@ test('growth stages are continuous, sublinear, and progress beyond elder', () =>
     const threshold = GROWTH.nutritionK * (stage.ratio ** (1 / GROWTH.exponent) - 1);
     const above = growth(threshold + .001);
     assert.equal(above.stage, stage.name);
-    assert(Math.abs(above.scale - Math.cbrt(stage.ratio)) < .001);
+    assert(Math.abs(above.scale - GROWTH.hatchScale * Math.cbrt(stage.ratio)) < .001);
   }
   assert(growth(5001).kg > growth(5000).kg);
   assert(growth(5001).kg - growth(5000).kg < growth(1).kg - growth(0).kg);

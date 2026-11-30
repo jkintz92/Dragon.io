@@ -170,7 +170,7 @@ export class View {
       a.z + shoulder.z * scale * .96);
     if (!this.follow) this.pivot.copy(this.camTarget);
     else this.pivot.lerp(this.camTarget, 1 - Math.exp(-dt * 13));
-    const distance = input.distance * Math.max(1, scale * .86) + clamp(Math.hypot(a.vx, a.vz) - 14, 0, 20) * .095;
+    const distance = input.distance * Math.max(.57, scale * .86) + clamp(Math.hypot(a.vx, a.vz) - 14, 0, 20) * .095;
     const view = heading(input.yaw, clamp(input.pitch - .29, -1.17, .77));
     this.offset.set(-view.x, -view.y, -view.z);
     let safe = distance;

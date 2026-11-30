@@ -60,7 +60,7 @@ test('attack guides distinguish max range, confirmed contacts and cooldown', () 
   arena.join('a', 'First', 'ember');
   arena.join('b', 'Second', 'frost');
   arena.players.get('a')!.motion = onGround(1, 90);
-  arena.players.get('b')!.motion = onGround(1, 84);
+  arena.players.get('b')!.motion = onGround(1, 88);
   const initial = arena.snapshot('a')!.own.fight;
   assert(initial.breath.range > initial.bite.range);
   assert(initial.bite.target && initial.biteReady);

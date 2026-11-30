@@ -377,6 +377,15 @@ const network = new WorldClient({
     hint.hidden = !own.interaction;
     hint.dataset.kind = own.interaction?.kind ?? '';
     hint.classList.toggle('drinking', own.drinking);
+    hint.classList.toggle('feeding', own.feeding);
+    const meal = own.interaction?.kind === 'feed' ? own.interaction : null;
+    element('meal-detail').hidden = !meal;
+    if (meal) {
+      const left = Math.max(1, Math.round(100 * meal.amount / meal.initial));
+      element<HTMLProgressElement>('meal-left').value = left;
+      element('meal-eaten-text').textContent = (100 - left) + '% eaten';
+      element('meal-left-text').textContent = left + '% left';
+    }
     element('injury-cues').hidden = !(own.injuries.left || own.injuries.right || own.injuries.burn || own.injuries.bleed || own.injuries.chill);
     element('injury-wing').hidden = !(own.injuries.left || own.injuries.right);
     element('injury-burn').hidden = !own.injuries.burn;

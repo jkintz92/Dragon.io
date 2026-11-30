@@ -94,14 +94,8 @@ export class IslandLife {
     }
   }
 
-  strikeVegetation(position: Point, yaw: number, scale: number, time: number) {
-    const forward = heading(yaw);
-    for (const plant of obstaclesNear(position.x, position.z, 2 + scale * 1.3)) {
-      if (plant.kind === 'rock' || this.gone.has(plant.id) || Math.abs(plant.y - position.y) > 2.6) continue;
-      const dx = plant.x - position.x, dz = plant.z - position.z;
-      if (dx * forward.x + dz * forward.z < -.1 || Math.hypot(dx, dz) > plant.radius + scale * .96 + 1.1) continue;
-      if (scale >= Math.max(2.1, plant.size * .55)) this.damage(plant, scale * 1.85, time);
-    }
+  flatten(plant: Obstacle, time: number) {
+    if (plant.kind !== 'rock' && !this.gone.has(plant.id)) this.damage(plant, ENV.vegetationHealth * 2, time);
   }
 
   private damage(tree: Obstacle, amount: number, time: number) {
@@ -109,6 +103,7 @@ export class IslandLife {
     state.damage += amount;
     state.touchedAt = time;
     if (state.damage >= ENV.vegetationHealth * (tree.kind === 'brush' ? .46 : .74 + tree.size * .09)) {
+      state.damage = ENV.vegetationHealth;
       state.destroyedAt = time;
       this.gone.add(tree.id);
       this.counts.fallenTrees++;

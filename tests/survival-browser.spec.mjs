@@ -39,9 +39,9 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   const errors = [], endpoint = external ?? 'http://127.0.0.1:' + server?.port;
   mkdirSync('artifacts', { recursive: true });
 
-  async function guest(name, species) {
+  async function prepare(name, species) {
     const context = await browser.newContext({ viewport: { width: 900, height: 650 } });
-    if (software) await context.addInitScript(() => localStorage.setItem('dragon-controls-v1', '{"shadows":false}'));
+    await context.addInitScript(() => localStorage.setItem('dragon-controls-v1', '{"shadows":false,"resolution":"reduced"}'));
     const page = await context.newPage();
     const messages = [], sent = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -56,6 +56,11 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
     assert.equal(await page.locator('#region option').count(), 6);
     await page.locator('#name').fill(name);
     await page.locator('label').filter({ hasText: species }).click();
+    return { page, messages, sent };
+  }
+
+  async function hatch({ page, messages, sent }) {
+    await page.bringToFront();
     await page.getByRole('button', { name: 'Hatch on the island' }).click();
     await page.locator('#hud').waitFor({ state: 'visible' });
     const welcome = await until(() => messages.find(m => m.type === 'welcome'), 'guest admitted');
@@ -104,17 +109,22 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
     return until(() => guest.messages.find(m => m.type === 'snapshot' && m.tick === tick), 'matching authority snapshot');
   }
 
-  const a = await guest('Aster', 'Inferno');
-  const b = await guest('Fern', 'Verdant');
+  const first = await prepare('Aster', 'Inferno');
+  const second = await prepare('Fern', 'Verdant');
+  const a = await hatch(first);
+  const b = await hatch(second);
   assert.notEqual(a.id, b.id);
   await until(() => a.last()?.players === 2 && b.last()?.players === 2, 'both dragons in the arena');
   assert.deepEqual(a.last().ranks, b.last().ranks);
   assert.equal(a.last().own.kg, 12);
+  await focus(b);
+  await walk(b, { x: 8, z: 94 }, 1.7);
   await focus(a);
   const rabbit = a.last().actors.filter(x => x.kind === 'rabbit').sort((x, y) =>
     distance(x, a.last().own.motion) - distance(y, a.last().own.motion))[0];
   assert(rabbit);
   await a.page.keyboard.down('w');
+  await a.page.keyboard.down('Shift');
   let firing = false;
   const remainsId = 'remains:' + rabbit.id;
   const deadline = Date.now() + 12500;
@@ -125,27 +135,34 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
       if (!target) { await sleep(90); continue; }
       const p = a.last().own.motion;
       const d = distance(target, p);
-      await aim(a, target, Math.atan2(target.y + .36 - p.y - 2.42, Math.max(3, d - 2.24)));
-      if (d < 21 && !firing) { await a.page.keyboard.down('Space'); firing = true; }
+      const scale = a.last().own.scale;
+      await aim(a, target, Math.atan2(target.y + target.scale * 1.1 - p.y - 2.42 * scale, Math.max(1, d - 2.24 * scale)));
+      if (d < 14 && !firing) { await a.page.keyboard.down('Space'); firing = true; }
       await sleep(115);
     }
   } finally {
     await a.page.keyboard.up('Space');
     await a.page.keyboard.up('w');
+    await a.page.keyboard.up('Shift');
   }
   assert.equal(a.last().own.nutrition, 0, 'kill itself gave no growth');
   const corpse = a.last().food.find(f => f.id === remainsId);
-  const mirrored = await seen(b, a.last().tick);
+  const mirrored = await until(() => b.messages.find(m => m.type === 'snapshot'
+    && m.food.some(f => f.id === remainsId) && a.messages.some(frame => frame.type === 'snapshot' && frame.tick === m.tick)), 'both guests observed the freshly hunted remains')
+    .catch(error => { throw new Error(error.message + '. Observer events: ' + JSON.stringify(b.messages.filter(m => m.type !== 'snapshot').slice(-4)), { cause: error }); });
   assert.deepEqual(mirrored.food.find(f => f.id === remainsId), corpse);
   await walk(a, corpse, 2);
   await a.page.locator('#interaction').waitFor({ state: 'visible' });
   assert.match(await a.page.locator('#interaction').innerText(), /Feed on Rabbit/);
+  assert.equal(await a.page.locator('#meal-left-text').innerText(), '100% left');
   await a.page.keyboard.down('e');
   await until(() => a.last().own.nutrition >= 2, 'first dragon ate from real carcass');
   await a.page.keyboard.up('e');
   const after = await until(() => a.last().own.nutrition > 0 && !a.last().actors.find(actor => actor.id === a.id)?.feeding
     && a.last().food.some(f => f.id === remainsId) && a.last(), 'partly eaten carcass after release');
   assert(after.own.kg > 12 && after.own.hunger > 98);
+  await a.page.waitForFunction(() => document.querySelector('#meal-left').value < 100);
+  await a.page.screenshot({ path: 'artifacts/dragon-feeding-meter.png' });
   assert.equal(after.ranks[0].id, a.id);
   const shared = await seen(b, after.tick);
   assert.deepEqual(shared.ranks, after.ranks);
@@ -161,7 +178,7 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   const dropped = await until(() => !a.last().own.carrying && a.last().food.find(f => f.id === remainsId), 'first dragon dropped the carcass');
   assert.equal(dropped.amount, picked.food.find(f => f.id === remainsId).amount);
   await focus(b);
-  await walk(b, dropped, 2.7);
+  await walk(b, dropped, 1.95);
   await b.page.keyboard.down('e');
   await until(() => b.last().own.nutrition > 0 && !b.last().food.some(f => f.id === remainsId), 'second dragon exhausted the food');
   await b.page.keyboard.up('e');

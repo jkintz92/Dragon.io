@@ -199,8 +199,12 @@ export function hiddenAt(x: number, y: number, z: number, scale: number, gone?: 
       && Math.hypot(o.x - x, o.z - z) < o.radius + .45 && Math.abs(y - o.y) < 2);
 }
 
+export function foliageHeight(plant: Obstacle) {
+  return plant.size * (plant.kind === 'pine' ? 1.91 : 1.0);
+}
+
 export function blocked(x: number, y: number, z: number, radius: number, height = radius, canopy = false,
-  gone?: ReadonlySet<number>, crouched = false) {
+  gone?: ReadonlySet<number>, crouched = false, flatten?: (plant: Obstacle) => boolean) {
   for (const shelter of SHELTERS) {
     if (Math.abs(z - shelter.z) > shelter.depth + radius || Math.abs(x - shelter.x) > shelter.width + 2.3 + radius
       || y > shelter.base + shelter.height + 2.5 || y + height < shelter.base) continue;
@@ -212,14 +216,15 @@ export function blocked(x: number, y: number, z: number, radius: number, height 
   for (let j = Math.floor((z - pad) / gridSize); j <= Math.floor((z + pad) / gridSize); j++) {
     for (let i = Math.floor((x - pad) / gridSize); i <= Math.floor((x + pad) / gridSize); i++) {
       for (const object of obstacleGrid.get(j * 512 + i) ?? []) {
-        if (gone?.has(object.id)) continue;
-        if (object.kind === 'brush' && (crouched || !canopy)) continue;
+        if (gone?.has(object.id) || (object.kind === 'brush' && !flatten && (crouched || !canopy))) continue;
         const foliage = canopy && object.kind === 'pine' && y + height > object.y + object.size * .57;
         const top = foliage ? object.size * 1.91 : object.height;
         if (y > object.y + top || y + height < object.y) continue;
         const width = foliage ? Math.max(object.radius, (1.98 - (y - object.y) / object.size) * object.size * .35)
           : object.radius;
-        if ((x - object.x) ** 2 + (z - object.z) ** 2 < (radius + width) ** 2) return true;
+        if ((x - object.x) ** 2 + (z - object.z) ** 2 >= (radius + width) ** 2) continue;
+        if (object.kind !== 'rock' && flatten?.(object)) continue;
+        if (object.kind !== 'brush' || (!crouched && canopy)) return true;
       }
     }
   }

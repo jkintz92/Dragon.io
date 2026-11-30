@@ -1,4 +1,4 @@
-export const VERSION = 6;
+export const VERSION = 7;
 export const WORLD_SEED = 62719;
 export const ISLAND = {
   radius: 1390, oceanLimit: 1560, ceiling: 288, sea: 0,
@@ -24,7 +24,7 @@ export const MOTION = {
 } as const;
 
 export const COMBAT = {
-  healthMax: 100, breathMax: 100, breathRange: 24, breathCone: 0.185,
+  healthMax: 100, breathMax: 100, breathRange: 24, breathSizeFactor: 1.65, breathCone: 0.185,
   breathDrain: 30, breathRecovery: 22, breathRestart: 14, breathDps: 33, dragonBreathDamage: .82,
   meleeRange: 6.3, meleeCone: 0.78, meleeWindup: 0.23,
   meleeCooldown: 0.76, meleeDamage: 26, meleeCost: 8,

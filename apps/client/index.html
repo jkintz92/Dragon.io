@@ -84,7 +84,12 @@
         <div id="leaderboard" class="leaderboard"><strong>Island rank</strong><ol id="ranking"></ol><span id="personal-rank"></span></div>
         <div class="presence"><i id="weather-indicator" role="img">☀</i><span></span> <span id="players">1 dragon online</span></div>
       </div>
-      <div id="interaction" hidden><i aria-hidden="true"></i><kbd data-key="interact">E</kbd> <span id="interaction-text"></span></div>
+      <div id="interaction" hidden><i aria-hidden="true"></i><kbd data-key="interact">E</kbd> <span id="interaction-text"></span>
+        <div id="meal-detail" hidden>
+          <progress id="meal-left" aria-label="Food remaining" max="100" value="100"></progress>
+          <div><span id="meal-eaten-text"></span><span id="meal-left-text"></span></div>
+        </div>
+      </div>
       <div id="spawn-notice" role="status" hidden></div>
       <div id="creature-bars" aria-label="Nearby creature health"></div>
       <div id="breath-marker" class="attack-marker" aria-hidden="true"></div>

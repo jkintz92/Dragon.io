@@ -108,7 +108,9 @@ export interface Own {
   progress: number;
   injuries: InjuryDisplay;
   drinking: boolean;
-  interaction: { at: Point; kind: 'feed' | 'drink'; name: string } | null;
+  feeding: boolean;
+  interaction: { at: Point; kind: 'feed'; name: string; id: string; amount: number; initial: number }
+    | { at: Point; kind: 'drink'; name: string } | null;
 }
 export type ClientMessage = { type: 'join'; version: number; name: string; palette: Palette; region: Region }
   | ({ type: 'input' } & Input)

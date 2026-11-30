@@ -2,11 +2,12 @@ import type { Food, Input, Motion } from '../../../../packages/shared/src/protoc
 import { ACTION, neutral } from '../../../../packages/shared/src/protocol.ts';
 import { COMBAT, MOTION } from '../../../../packages/shared/src/tuning.ts';
 import { LAVA, THERMALS } from '../../../../packages/shared/src/environment.ts';
-import { LAKES, SPECIES, WILDLIFE } from '../../../../packages/shared/src/survival.ts';
+import { GROWTH, LAKES, SPECIES, WILDLIFE } from '../../../../packages/shared/src/survival.ts';
 import type { Wildlife } from '../../../../packages/shared/src/survival.ts';
 import { angleDelta, blocked, clamp, dryLand, heading, hiddenAt, lineClear, terrainHeight } from '../../../../packages/shared/src/world.ts';
 import type { Point } from '../../../../packages/shared/src/world.ts';
 import { safeGround, shoreWater } from './ecology.ts';
+import { foodContact } from './feeding.ts';
 import type { Palette } from '../../../../packages/shared/src/tuning.ts';
 
 export const AI = { decisionTicks: 5, sight: 69, memorySeconds: 8, spawnIntervalTicks: 20,
@@ -117,7 +118,7 @@ export function decide(bot: Bot, creatures: LocalIndex<Creature>, food: LocalInd
     if (other.id === bot.id || other.kind === 'effigy' || other.health <= 0 || !sees(other)) continue;
     const d = dist(s, other.motion), odds = bot.scale / other.scale;
     const vulnerable = other.health / other.healthMax < .45;
-    const danger = ['wolf', 'drake', 'wyvern'].includes(other.kind) && bot.scale < 1.5
+    const danger = ['wolf', 'drake', 'wyvern'].includes(other.kind) && bot.scale < 1.5 * GROWTH.hatchScale
       || other.kind === 'dragon' && (odds < .68 + (.5 - brain.risk) * .23 || (bot.health < bot.healthMax * .43 && odds < 1.35));
     if (danger && d < (other.kind === 'wolf' ? 21 : 30)) {
       const away = heading(azimuth(other.motion, s) + (brain.phase > 0 ? .32 : -.32));
@@ -127,7 +128,7 @@ export function decide(bot: Bot, creatures: LocalIndex<Creature>, food: LocalInd
         options.push({ goal: 'fight', score: 27 + brain.risk * 30 - d * .67 + (vulnerable ? 13 : 0),
           point: other.motion, id: other.id, creature: other });
       }
-    } else if ((other.kind !== 'cattle' || odds > 1.52 || vulnerable) && (other.kind !== 'wolf' || bot.scale >= 1.5)) {
+    } else if ((other.kind !== 'cattle' || odds > 1.52 * GROWTH.hatchScale || vulnerable) && (other.kind !== 'wolf' || bot.scale >= 1.5 * GROWTH.hatchScale)) {
       const reward = WILDLIFE[other.kind].nutrition / (2 + other.health / (23 * bot.scale));
       options.push({ goal: 'hunt', score: 20 + reward * 2.5 + (100 - bot.hunger) * .25 - d * .62,
         point: other.motion, id: other.id, creature: other });
@@ -207,7 +208,10 @@ export function decide(bot: Bot, creatures: LocalIndex<Creature>, food: LocalInd
     if (!bot.rest && !(bot.input.buttons & ACTION.rest)) input.buttons |= ACTION.rest;
     return input;
   }
-  if (choice.goal === 'drink' && shoreWater(s) || choice.goal === 'feed' && range < 3.6 * bot.scale) {
+  const meal = choice.goal === 'feed' ? food.nearby(s, 43).find(item => item.id === choice.id) : undefined;
+  const contact = meal && foodContact(s, bot.scale, meal);
+  if (choice.goal === 'drink' && shoreWater(s, bot.scale, gone)
+    || contact && contact.distance <= COMBAT.meleeRange * bot.scale && lineClear(contact.origin, contact.at, .045, false, gone)) {
     if (choice.goal === 'drink') brain.lastWater = at(s.x, s.z);
     else { brain.lastMeal = at(s.x, s.z); brain.lastMealAt = time; }
     input.yaw = turn;
@@ -240,7 +244,7 @@ export function decide(bot: Bot, creatures: LocalIndex<Creature>, food: LocalInd
   if (target) {
     const position = target.motion, scale = bot.scale;
     const aligned = time >= brain.lastAttack && Math.abs(angleDelta(s.yaw, turn)) < .72;
-    const reach = COMBAT.breathRange * scale * SPECIES[bot.palette].range;
+    const reach = COMBAT.breathRange * COMBAT.breathSizeFactor * scale * SPECIES[bot.palette].range;
     input.pitch = clamp(Math.atan2(position.y + target.scale * 1.34 - s.y - scale * 2.42,
       Math.max(2, range - scale * 2.24)), -.32, .48);
     if (aligned && range < scale * COMBAT.meleeRange + target.scale * .4 && s.stamina > 11) input.buttons |= ACTION.melee;

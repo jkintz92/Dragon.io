@@ -4,7 +4,7 @@ import type { Actor, Food } from '../packages/shared/src/protocol.ts';
 import { ACTION } from '../packages/shared/src/protocol.ts';
 import { RIVERS } from '../packages/shared/src/environment.ts';
 import { STEP } from '../packages/shared/src/movement.ts';
-import { LAKES, WILDLIFE } from '../packages/shared/src/survival.ts';
+import { GROWTH, LAKES, WILDLIFE } from '../packages/shared/src/survival.ts';
 import { angleDelta, clamp, lineClear, terrainHeight } from '../packages/shared/src/world.ts';
 
 type Position = { x: number; z: number };
@@ -20,7 +20,7 @@ for (const lake of LAKES) {
   for (const ring of [.93, 1.04, 1.15]) for (let i = 0; i < 34; i++) {
     const a = i * Math.PI * 2 / 34;
     const point = { x: lake.x + Math.cos(a) * lake.radius * ring, z: lake.z + Math.sin(a) * lake.radius * ring };
-    if (safeGround(point.x, point.z, 1) && shoreWater(ground(point))) waterBanks.push(point);
+    if (safeGround(point.x, point.z, GROWTH.hatchScale) && shoreWater(ground(point))) waterBanks.push(point);
   }
 }
 for (const river of RIVERS) for (let i = 1; i < river.points.length; i++) {
@@ -29,7 +29,7 @@ for (const river of RIVERS) for (let i = 1; i < river.points.length; i++) {
   for (let step = 1; step < length; step += 8) for (const side of [-1, 1]) {
     const pad = side * (river.width + 1) / length;
     const point = { x: x + (nx - x) * step / length + (nz - z) * pad, z: z + (nz - z) * step / length - (nx - x) * pad };
-    if (safeGround(point.x, point.z, 1) && shoreWater(ground(point))) waterBanks.push(point);
+    if (safeGround(point.x, point.z, GROWTH.hatchScale) && shoreWater(ground(point))) waterBanks.push(point);
   }
 }
 
@@ -134,13 +134,13 @@ for (let seq = 1; seq <= cutoffSeconds / STEP; seq++) {
         if (own.interaction?.kind === 'feed') { buttons = ACTION.interact; target = undefined; }
       } else {
         const choose = (a: Actor) => a.kind !== 'dragon' && a.kind !== 'effigy'
-          && (a.kind !== 'wolf' || own.scale > 1.75) && (a.kind !== 'cattle' || own.scale > 1.52)
-          && (a.kind !== 'sheep' || own.scale > 1.12 || distance(a, motion) < 40) && distance(a, motion) < 105;
+          && (a.kind !== 'wolf' || own.scale > 1.75 * GROWTH.hatchScale) && (a.kind !== 'cattle' || own.scale > 1.52 * GROWTH.hatchScale)
+          && (a.kind !== 'sheep' || own.scale > 1.12 * GROWTH.hatchScale || distance(a, motion) < 40) && distance(a, motion) < 105;
         const score = (a: Actor) => {
           if (a.kind === 'dragon' || a.kind === 'effigy') return 0;
           const f = WILDLIFE[a.kind];
           const d = distance(a, motion);
-          const reward = own.scale < 1.25 && a.kind === 'rabbit' ? f.nutrition * 2.65 : f.nutrition;
+          const reward = own.scale < 1.25 * GROWTH.hatchScale && a.kind === 'rabbit' ? f.nutrition * 2.65 : f.nutrition;
           return reward / (4 + d / 6 + f.health / (30 * own.scale));
         };
         const candidate = actors.filter(choose).sort((a, b) => score(b) - score(a))[0];
@@ -152,7 +152,7 @@ for (let seq = 1; seq <= cutoffSeconds / STEP; seq++) {
           const open = sight(motion, own.scale * 1.9, animal, animal.scale * 1.35 + .1);
           const endYaw = ahead(motion, animal);
           if (d < 6.6 * own.scale && open) buttons |= ACTION.melee;
-          if (open && d >= 3 * own.scale && d < 22 * own.scale && own.breathEnergy > 4) buttons |= ACTION.breath;
+          if (open && d >= 3 * own.scale && d < 36 * own.scale && own.breathEnergy > 4) buttons |= ACTION.breath;
           if (buttons) {
             yaw = endYaw;
             pitch = clamp(Math.atan2(animal.y + animal.scale * 1.34 - motion.y - own.scale * 2.42,
@@ -169,7 +169,7 @@ for (let seq = 1; seq <= cutoffSeconds / STEP; seq++) {
       && a.alive && distance(a, motion) < 24 && Math.abs(a.y - motion.y) < 6
       && sight(motion, own.scale * 1.9, a, a.scale * 1.33 + .1))
       .sort((a, b) => distance(a, motion) - distance(b, motion))[0];
-    if (threat && (own.scale < 1.8 || own.health < own.healthMax * .6)) {
+    if (threat && (own.scale < 1.8 * GROWTH.hatchScale || own.health < own.healthMax * .6)) {
       target = undefined;
       const range = distance(threat, motion);
       yaw = ahead(motion, threat);

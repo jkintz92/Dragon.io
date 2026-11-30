@@ -77,7 +77,7 @@ test('server stamina, melee cadence, duplicate inputs and breath depletion', () 
   assert(arena.join('a', 'Ember', 'ember'));
   assert(arena.join('b', 'Jade', 'jade'));
   assert(!arena.join('a', 'Duplicate', 'ash'));
-  arena.players.get('b')!.motion = onGround(1, 84);
+  arena.players.get('b')!.motion = onGround(1, 88);
   const melee = { ...neutral(0, 0, 1), buttons: ACTION.melee };
   assert(arena.setInput('a', melee));
   assert(!arena.setInput('a', melee));

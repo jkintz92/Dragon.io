@@ -67,3 +67,9 @@
 | Keep injuries bounded and recoverable | Attacks can hit either airborne wing. Injury reduces flight performance proportionally. Heat and corrosion share one lingering wound slot, physical strikes can bleed, and frost and storm have short effects. Saved dragons retain wounds and recovery time. |
 | Allow drinking anywhere water is physically accessible | Lake, river and open ocean all grant the same hydration. An authority-selected blue ripple marks a valid shore or swim spot. This changes the handoff's freshwater-only rule per the owner's request. |
 | Use a distinct procedural anatomy profile for each species | Body, neck, head, horn, wing and tail proportions differentiate the five rigs. Anatomical maturity blends continuously with size. The five breath styles share one hit solver. |
+
+## Compact dragons and feeding
+
+- Dragon rigs, collisions, and melee reach use 39% of their former world scale. Hatchling height is close to that of a goat. Mass, growth thresholds, health and movement tuning by age retain their previous values. Active and saved bodies derive the new scale from their stored nutrition.
+- Walk into vegetation below the dragon’s standing height to flatten it. Movement checks actual overlap and still respects terrain and rock collisions. Plants reuse the saved regrowth cycle.
+- Feeding checks bite distance to the nearby surface of forage or a carcass. A large carcass can be eaten from its edge. Consumption is 1.5× faster at the same growth stage, and the meter tracks the shared remaining food budget.

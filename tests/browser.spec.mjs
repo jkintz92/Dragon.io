@@ -113,17 +113,17 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   assert.equal(mirrored.actors.find(actor => actor.id === 'effigy-a')?.hp, fired.actors.find(actor => actor.id === 'effigy-a')?.hp);
 
   await a.page.keyboard.down('w');
-  await until(() => a.last().own.motion.z < baseline.z - 9.5);
+  await until(() => a.last().own.fight.bite.targetId === 'effigy-a');
   await a.page.keyboard.up('w');
   const walked = await until(() => {
     const m = a.last();
-    return m.own.motion.vz === 0 && m.own.motion.z < baseline.z - 9.5 && m;
+    return m.own.motion.vz === 0 && m.own.motion.z < baseline.z - 8 && m;
   });
   const seen = await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === walked.tick));
   assert.equal(seen.actors.find(actor => actor.id === a.id)?.z, walked.own.motion.z);
   await a.page.keyboard.down('v');
   await until(() => a.last().actors.find(actor => actor.id === a.id)?.bite > .45);
-  await until(() => a.last().actors.find(actor => actor.id === 'effigy-a')?.hit > 0);
+  await until(() => a.last().own.fight.hits.some(hit => hit.attack === 'bite' && hit.victim === 'effigy-a'));
   await a.page.locator('#impact[data-attack=bite]').waitFor({ state: 'visible' });
   await a.page.keyboard.up('v');
   console.log('Ground movement and melee verified');

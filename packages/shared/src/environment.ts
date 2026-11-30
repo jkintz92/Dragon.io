@@ -1,3 +1,4 @@
+import type { Obstacle } from './world.ts';
 import { NETWORK, WORLD_SEED } from './tuning.ts';
 
 export const TERRAIN_REVISION = 5;
@@ -40,6 +41,7 @@ export interface SkyState { time: number; phase: number; weather: Weather; windX
 export interface Traversal {
   tick: number;
   carried?: boolean;
+  flatten?: (plant: Obstacle) => void;
   wing?: number;
   chill?: number;
   gone?: ReadonlySet<number>;

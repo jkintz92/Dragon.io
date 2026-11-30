@@ -15,7 +15,7 @@ test('visible health is normalized, impacts are correlated with applied damage, 
   assert(arena.join('b', 'Prey', 'frost'));
   const a = arena.players.get('a')!, b = arena.players.get('b')!;
   a.motion = onGround(1, 90);
-  b.motion = onGround(1, 85);
+  b.motion = onGround(1, 88);
   const fresh = arena.snapshot('a')!;
   assert.equal(fresh.actors.find(actor => actor.id === b.id)?.hp, 1);
   assert.equal(fresh.own.fight.bite.targetId, b.id);
@@ -64,7 +64,7 @@ test('tail reaches behind, buffet displaces a smaller target, and fast overlap h
   assert(arena.join('b', 'Smaller', 'jade'));
   const a = arena.players.get('a')!, b = arena.players.get('b')!;
   a.motion = onGround(1, 88);
-  b.motion = onGround(1, 92);
+  b.motion = onGround(1, 90);
   arena.setInput(a.id, { ...neutral(0, 0, 1), buttons: ACTION.tail });
   for (let i = 0; i < 9; i++) arena.step();
   assert(a.lastHit?.attack === 'tail');
@@ -90,9 +90,12 @@ test('tail reaches behind, buffet displaces a smaller target, and fast overlap h
   arena.step();
   const after = a.health + b.health;
   assert(after < before && before - after < .25 * b.healthMax);
+  const contactTick = [a.impactAt, b.impactAt];
+  const damage = a.damageDone.bite;
   a.motion = setup(1); b.motion = setup(-1);
   arena.step();
-  assert.equal(a.health + b.health, after);
+  assert.deepEqual([a.impactAt, b.impactAt], contactTick);
+  assert.equal(a.damageDone.bite, damage);
 });
 
 test('a committed dive converts speed into one confirmed strike', () => {

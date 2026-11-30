@@ -7,6 +7,7 @@ import type { Region, Wildlife } from '../../../../packages/shared/src/survival.
 import { move, onGround, STEP } from '../../../../packages/shared/src/movement.ts';
 import { ENV, LAVA, TERRAIN_REVISION, skyAt } from '../../../../packages/shared/src/environment.ts';
 import { angleDelta, blocked, clamp, dryLand, heading, hiddenAt, lineClear, randomFrom, terrainHeight, waterLevel } from '../../../../packages/shared/src/world.ts';
+import { foodContact } from './feeding.ts';
 import { aimGuide, attackRay, clearReach, contacts, diveReady, strikeTuning } from './combat.ts';
 import type { HitZone } from './combat.ts';
 import { freshInjuries, injuryDisplay, severity, wound } from './injuries.ts';
@@ -97,6 +98,7 @@ function serialize(e: Entity, time: number, feeding: boolean): Actor {
 export interface ArenaState {
   population?: boolean;
   terrain?: number;
+  hatchScale?: number;
   ecology?: IslandLifeState;
   tick: number;
   players: [string, Life][];
@@ -191,7 +193,7 @@ export class Arena {
   }
 
   exportState(): ArenaState {
-    return { terrain: TERRAIN_REVISION, ecology: this.ecosystem.exportState(), population: this.population, tick: this.tick, players: [...this.players], food: [...this.food], animals: [...this.animals],
+    return { terrain: TERRAIN_REVISION, hatchScale: GROWTH.hatchScale, ecology: this.ecosystem.exportState(), population: this.population, tick: this.tick, players: [...this.players], food: [...this.food], animals: [...this.animals],
       habitats: this.ranges.map(h => [h.id, h.generation, h.nextAt]), effigies: this.effigies, nextBot: this.nextBot };
   }
 
@@ -210,6 +212,7 @@ export class Arena {
     this.food.clear();
     this.animals.clear();
     for (const [id, life] of state.players) {
+      life.scale = growth(life.nutrition).scale;
       life.input = neutral(life.motion.yaw, life.motion.pitch);
       life.ack = 0;
       life.flightQueued = false;
@@ -230,6 +233,7 @@ export class Arena {
       this.players.set(id, life);
     }
     for (const [id, food] of state.food) {
+      if (food.kind === 'dragon') food.scale *= GROWTH.hatchScale / (state.hatchScale ?? 1);
       if (changedTerrain) {
         food.y = Math.max(terrainHeight(food.x, food.z), waterLevel(food.x, food.z));
         food.carrier = undefined;
@@ -277,6 +281,7 @@ export class Arena {
 
   join(id: string, name: string, palette: Palette, requested: Region = 'coast', saved?: { life: Life; storedAt: number }) {
     if (this.players.has(id)) return false;
+    const bodyScale = growth(saved?.life.nutrition ?? 0).scale;
     const replacement = this.players.size >= this.capacity ? this.replaceable() : undefined;
     if (this.players.size >= this.capacity && !replacement) return false;
     for (const region of [requested, ...REGION_IDS.filter(r => r !== requested)]) {
@@ -284,25 +289,26 @@ export class Arena {
       const safe = (x: number, z: number) => {
         const y = terrainHeight(x, z);
         const d = (actor: Entity) => Math.hypot(x - actor.motion.x, z - actor.motion.z);
-        return safeGround(x, z, saved?.life.scale ?? 1)
+        return safeGround(x, z, bodyScale)
           && [...this.players.values()].every(player => {
             const hostile = this.time - player.combatAt < NEEDS.spawnCombatSeconds || player.breath
               || Boolean(player.input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet));
             const closest = hostile ? NEEDS.spawnCombatClearance * Math.max(1, player.scale * .65)
-              : Math.max(5.1, player.scale * 4, (saved?.life.scale ?? 1) * 2.8);
+              : Math.max(5.1, player.scale * 4, bodyScale * 2.8);
             return d(player) >= closest || (!hostile && player.motion.y - y > 19 && d(player) > 4);
           })
           && [...this.animals.values()].every(animal => d(animal) > (['wolf', 'drake', 'wyvern'].includes(animal.kind) ? NEEDS.spawnClearance : 3))
           && this.effigies.every(effigy => d(effigy) > 4);
       };
       const prior = saved?.life.motion;
-      const spawn = prior && region === requested ? nearbyGround(prior.x, prior.z, saved.life.scale, 44, safe)
-        ?? nearbyGround(site.x, site.z, saved.life.scale, site.radius, safe)
-        : nearbyGround(site.x, site.z, saved?.life.scale ?? 1, site.radius, safe);
+      const spawn = prior && region === requested ? nearbyGround(prior.x, prior.z, bodyScale, 44, safe)
+        ?? nearbyGround(site.x, site.z, bodyScale, site.radius, safe)
+        : nearbyGround(site.x, site.z, bodyScale, site.radius, safe);
       if (!spawn) continue;
       const motion = onGround(spawn.x, spawn.z, saved?.life.motion.yaw ?? 0);
       const life = saved?.life ?? this.life(id, name, palette, motion);
       life.region = region;
+      life.scale = bodyScale;
       if (saved) {
         const pause = this.time - saved.storedAt;
         life.bornAt += pause;
@@ -399,7 +405,7 @@ export class Arena {
       player.breathPitch = ray.pitch;
       player.breathOrigin = ray.origin;
       player.breathDirection = ray.direction;
-      const range = C.breathRange * player.scale * traits.range;
+      const range = C.breathRange * C.breathSizeFactor * player.scale * traits.range;
       player.breathLength = clearReach(ray, range, gone);
       if (ray.clear) this.ecosystem.scorch(ray.origin, ray.direction, Math.min(range, player.breathLength + 2), this.time, 19 * power * STEP);
       player.breathEnergy -= breathCost;
@@ -456,19 +462,17 @@ export class Arena {
     const water = s.mode === 'swim' || Math.hypot(s.vx, s.vz) <= NEEDS.interactionSpeed
       ? shoreWater(s, player.scale, this.ecosystem.gone) : null;
     const drink = water ? { kind: 'drink' as const, name: water.name, at: { x: water.x, y: water.level + .07, z: water.z } } : null;
-    if (drink && (s.mode === 'swim' || player.drinking || player.hydration < 70)) return drink;
-    if (Math.hypot(s.vx, s.vz) > NEEDS.interactionSpeed) return null;
-    let selected: Food | null = null, nearest: number = NEEDS.feedRange * player.scale;
+    if (drink && player.drinking) return drink;
+    if (Math.hypot(s.vx, s.vz) > NEEDS.interactionSpeed) return drink;
+    let selected: { food: Food; at: Point } | undefined;
+    let nearest = C.meleeRange * player.scale;
     for (const food of this.food.values()) {
-      if (food.amount <= 0 || food.carrier) continue;
-      const distance = Math.hypot(food.x - s.x, food.z - s.z) - Math.min(food.scale * .4, 2);
-      if (distance <= nearest && Math.abs(food.y - s.y) <= player.scale * 1.5
-        && lineClear({ ...s, y: s.y + player.scale }, { ...food, y: food.y + food.scale * .48 + .09 }, .08, false, this.ecosystem.gone)) {
-        nearest = distance;
-        selected = food;
-      }
+      const bite = foodContact(s, player.scale, food);
+      if (!bite || bite.distance > nearest || !lineClear(bite.origin, bite.at, .045, false, this.ecosystem.gone)) continue;
+      nearest = bite.distance;
+      selected = { food, at: bite.at };
     }
-    return selected ? { kind: 'feed' as const, name: selected.name, at: { x: selected.x, y: selected.y, z: selected.z }, food: selected } : drink;
+    return selected ? { kind: 'feed' as const, name: selected.food.name, ...selected } : drink;
   }
 
   drop(player: Life) {
@@ -535,7 +539,7 @@ export class Arena {
       player.drinking = true;
     } else if (context?.kind === 'feed') {
       const { food } = context;
-      const amount = Math.min(food.amount, NEEDS.nutritionPerSecond * Math.pow(player.scale, .52) * STEP);
+      const amount = Math.min(food.amount, NEEDS.nutritionPerSecond * Math.pow(player.scale / GROWTH.hatchScale, .52) * STEP);
       const next = growth(player.nutrition + amount);
       const { x, y, z } = player.motion;
       if (!blocked(x, y + .06, z, MOTION.bodyRadius * next.scale, next.scale * 1.35, false, this.ecosystem.gone)) {
@@ -557,7 +561,7 @@ export class Arena {
     if (player.hydration === 0 || player.hunger === 0) {
       const loss = (player.hunger === 0 ? NEEDS.starveDamagePerSecond : 0)
         + (player.hydration === 0 ? NEEDS.dehydrationDamagePerSecond : 0);
-      player.health = Math.max(0, player.health - loss * STEP * Math.sqrt(player.scale));
+      player.health = Math.max(0, player.health - loss * STEP * Math.sqrt(player.scale / GROWTH.hatchScale));
       if (!player.health) {
         player.cause = player.hydration === 0 ? 'dehydration' : 'starvation';
         player.lastHitBy = '';
@@ -695,6 +699,7 @@ export class Arena {
       const grounded = previous.mode === 'ground';
       player.motion = move(player.motion, input, player.scale, STEP, player.palette,
         { tick: this.tick, carried: Boolean(player.carried), gone: this.ecosystem.gone,
+          flatten: plant => this.ecosystem.flatten(plant, this.time),
           wing: severity(player.injuries), chill: (player.injuries?.chill ?? 0) > this.time ? .14 : 0 });
       this.terrainImpact(player, previous);
       if (player.carried) {
@@ -706,8 +711,6 @@ export class Arena {
           item.z = player.motion.z + dir.z * player.scale * 2.1;
         }
       }
-      if (player.motion.mode === 'ground' && input.forward && input.buttons & ACTION.sprint && player.scale >= 2.1)
-        this.ecosystem.strikeVegetation(player.motion, player.motion.yaw, player.scale, this.time);
       if (this.tick % 15 === 0 && player.motion.mode === 'ground' && Math.hypot(player.motion.vx, player.motion.vz) > 2)
         this.ecosystem.mark(player.id, player.motion, player.motion.yaw, player.scale, this.time);
       if (player.brain && grounded && player.motion.mode !== 'ground') this.stats.botTakeoffs++;
@@ -825,7 +828,7 @@ export class Arena {
       : this.tick - player.strikeAt < 3 ? 'snap' : 'recovery';
     const breathReady = combatAvailable && !player.overheated && player.breathEnergy >= C.breathDrain * STEP;
     const ray = attackRay(player, player.input, false, this.ecosystem.gone);
-    const range = C.breathRange * player.scale * SPECIES[player.palette].range;
+    const range = C.breathRange * C.breathSizeFactor * player.scale * SPECIES[player.palette].range;
     const breath = aimGuide(player, targets, ray, 'breath', combatAvailable ? range : 0, this.ecosystem.gone);
     const bite = aimGuide(player, targets, this.strikeRay(player, player.input, strike, committed),
       strike, combatAvailable ? tuning.range * player.scale : 0, this.ecosystem.gone);
@@ -835,10 +838,11 @@ export class Arena {
       resting: Boolean(player.rest), carrying: Boolean(player.carried), thermal: liftAt(player.motion, this.tick),
       shelter: shelterAt(player.motion, player.scale, this.ecosystem.gone),
       scent: this.time - (player.scentAt ?? -Infinity) < ENV.scentSeconds ? player.senses ?? [] : [],
-      injuries: injuryDisplay(player.injuries, this.time), drinking: Boolean(player.drinking),
+      injuries: injuryDisplay(player.injuries, this.time), drinking: Boolean(player.drinking), feeding: player.feeding,
       fight: { breath, bite, strike, breathReady, hits: (this.recentHits.get(id) ?? []).filter(hit => this.tick - hit.tick < 9), lastHit: player.lastHit, damageDone: { ...player.damageDone },
         biteReady, biteState, biteRecovery },
-      interaction: context ? { kind: context.kind, name: context.name, at: context.at } : null };
+      interaction: context?.kind === 'feed' ? { kind: 'feed', name: context.name, at: context.at, id: context.food.id,
+        amount: context.food.amount, initial: context.food.initial } : context };
     const near = (x: number, z: number) => Math.hypot(x - player.motion.x, z - player.motion.z) <= NETWORK.interestMeters;
     const actors = [...this.players.values(), ...this.effigies, ...this.animals.values()]
       .filter(a => near(a.motion.x, a.motion.z))
