@@ -82,7 +82,9 @@ test('server stamina, melee cadence, duplicate inputs and breath depletion', () 
   assert(arena.setInput('a', melee));
   assert(!arena.setInput('a', melee));
   for (let i = 0; i < 14; i++) arena.step();
-  assert.equal(arena.players.get('b')!.health, 100 * SPECIES.jade.health - COMBAT.meleeDamage * SPECIES.ember.bite);
+  assert.equal(arena.snapshot('a')!.own.fight.damageDone.bite, COMBAT.meleeDamage * SPECIES.ember.bite);
+  const afterFirstHit = arena.players.get('b')!.health;
+  assert(afterFirstHit < 100 * SPECIES.jade.health);
   let overheated = false;
   for (let i = 2; i < 102; i++) {
     arena.setInput('a', { ...neutral(Math.PI, 0, i), buttons: ACTION.breath });
@@ -91,13 +93,14 @@ test('server stamina, melee cadence, duplicate inputs and breath depletion', () 
   }
   assert(overheated);
   assert(arena.players.get('a')!.breathEnergy < 100);
-  assert.equal(arena.players.get('b')!.health, 100 * SPECIES.jade.health - COMBAT.meleeDamage * SPECIES.ember.bite);
+  assert.equal(arena.snapshot('a')!.own.fight.damageDone.bite, COMBAT.meleeDamage * SPECIES.ember.bite);
+  assert(arena.players.get('b')!.health < afterFirstHit && arena.players.get('b')!.health > afterFirstHit - 9);
 });
 
 test('strict protocol rejects unknown fields and invalid values', () => {
   const input = { type: 'input', ...neutral(0, 0, 1) };
   assert(parseClient(input));
-  for (const bad of [null, [], { ...input, yaw: Infinity }, { ...input, seq: 0 }, { ...input, buttons: 64 },
+  for (const bad of [null, [], { ...input, yaw: Infinity }, { ...input, seq: 0 }, { ...input, buttons: 4096 },
     { ...input, x: 9000 }, { ...input, health: 10000 }, { ...input, mass: 10000 }, { ...input, damage: 10000 }]) {
     assert.equal(parseClient(bad), null);
   }

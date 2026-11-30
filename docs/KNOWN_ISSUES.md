@@ -1,10 +1,12 @@
 # Known issues and limits
 
-- Growth is balanced against repeatable solo scripted routes. Timing with human players, competitors, different species and a full island still needs playtesting. See [balancing](BALANCING.md).
-- Rabbits, sheep, cattle and wolves roam and react to nearby line-of-sight threats. Navigation uses reactive obstacle avoidance. Wildlife can bunch up along difficult boundaries. Herd, pack, and more advanced ecological behavior are later work.
-- The three approved prototype regions each have static freshwater. The island has no full in-world map or water marker system. Streaming weather, rivers, swimming and thermals are later work.
-- Dragon scale affects terrain, water and static tree/rock collision, attack reach, model size and camera distance. Dragons, wildlife and training effigies can overlap one another. Fine-grained anatomy and dynamic creature contact are later combat work. The browser run checked a fed dragon and initial growth; a full visual elder-size traversal remains to be tested.
-- The server keeps guest lives in memory. Disconnect frees the slot without a carcass. Persistent identity, restart recovery, safe logout and durable records are Milestone 4 work.
-- The default 50 slots are a configured admission limit. Competitive AI and 50/100-slot capacity validation are still outstanding.
+- The scripted Milestone 6 routes fell short of adulthood. Timing with human players, competitors, different species and a full island still needs playtesting. See [balancing](BALANCING.md).
+- AI dragons use bounded local route probes, sight and roar cues, remembered food and water, and a patrol home. They can still stall at steep banks or crowded feeding sites. Long-duration territory behavior needs playtesting.
+- Wildlife groups use local attraction and obstacle avoidance. Herds can bunch up near difficult terrain, and predators can temporarily deplete prey around individual habitats. Full-night and multihour ecological balance still need playtesting.
+- River mouths and steep banks can require following the shore to a gentler exit. Rock shelters use simple collision volumes. The current territory uses natural nest sites.
+- Dragon scale affects terrain, water and static tree/rock collision, attack reach, model size and camera distance. Low-speed bodies can still overlap. High-speed contact is swept and has a cooldown. Wings use coarse hit zones that approximate the animated membrane. The browser run checked a fed dragon through early growth. The adult crossing used the full authority with a scripted pilot. Adult and elder camera comfort across the full island still needs a manual playtest.
+- Leg and jaw injuries and moderated global chat remain deferred. Wings, burns, and bleeding are the supported injuries. Full-day and contested-island balance still needs playtesting.
+- Guest progress is bound to this browser cookie and the server database. Crash recovery uses the latest committed checkpoint. Spectating is a terrain-only lookout at the prior death site.
+- The 50-dragon tests cover simulated populations and a two-browser mixed session. Higher concurrent socket counts, sustained 50-player load and the 100-slot gate still need validation.
 - Hardware acceleration is recommended for the current renderer. Software-only rendering stayed below the frame-rate goal in the recorded runs. The Vite bundle emits a size warning. The last dependency audit reported one low-severity advisory in the development bundler’s transitive esbuild dependency.
 

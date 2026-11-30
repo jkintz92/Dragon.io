@@ -4,7 +4,7 @@ import { Arena } from '../apps/server/src/simulation/arena.ts';
 import { safeGround, shoreWater } from '../apps/server/src/simulation/ecology.ts';
 import { ACTION, neutral, parseClient } from '../packages/shared/src/protocol.ts';
 import { onGround, STEP } from '../packages/shared/src/movement.ts';
-import { growth, GROWTH, LAKES, NEEDS, REGIONS, SPECIES, STAGES, WILDLIFE } from '../packages/shared/src/survival.ts';
+import { growth, GROWTH, LAKES, NEEDS, REGION_IDS, REGIONS, SPECIES, STAGES, WILDLIFE } from '../packages/shared/src/survival.ts';
 import { PALETTES, VERSION } from '../packages/shared/src/tuning.ts';
 import { dryLand, terrainHeight } from '../packages/shared/src/world.ts';
 
@@ -18,11 +18,10 @@ function forageNear(arena: Arena, id: string, food: string) {
   arena.players.get(id)!.motion = onGround(item.x, item.z + 1);
 }
 
-test('all five species and three broad regions admit legal hatchlings and reject invalid requests', () => {
+test('all five species and six broad regions admit legal hatchlings and reject invalid requests', () => {
   const world = new Arena();
-  const regions = ['coast', 'valley', 'wood'] as const;
-  for (const [i, palette] of PALETTES.entries()) {
-    const region = regions[i % regions.length];
+  for (const [i, region] of REGION_IDS.entries()) {
+    const palette = PALETTES[i % PALETTES.length];
     const request = { type: 'join', version: VERSION, name: 'Dragon', palette, region };
     assert(parseClient(request));
     assert(!parseClient({ ...request, region: 'unknown' }));
@@ -144,8 +143,9 @@ test('corpse decay and population replacement preserve a finite budget', () => {
   assert(world.food.has('remains:' + first.id));
   assert.equal(world.animals.size, count - 1);
   for (let i = 0; i <= NEEDS.carcassSeconds / STEP + 20; i++) world.step();
-  assert.equal(world.food.size, 0);
-  assert.equal(world.animals.size, count);
+  assert(!world.food.has('remains:' + first.id));
+  assert(world.animals.size > count * .65);
+  assert(world.animals.size <= count);
   assert.notEqual(world.animals.get(-1)!.id, first.id);
 });
 

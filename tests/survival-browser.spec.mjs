@@ -53,7 +53,7 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
     });
     await page.goto(endpoint);
     assert.equal(await page.locator('input[name=palette]').count(), 5);
-    assert.equal(await page.locator('#region option').count(), 3);
+    assert.equal(await page.locator('#region option').count(), 6);
     await page.locator('#name').fill(name);
     await page.locator('label').filter({ hasText: species }).click();
     await page.getByRole('button', { name: 'Hatch on the island' }).click();
@@ -143,7 +143,8 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   await a.page.keyboard.down('e');
   await until(() => a.last().own.nutrition >= 2, 'first dragon ate from real carcass');
   await a.page.keyboard.up('e');
-  const after = await until(() => a.last().own.nutrition > 0 && a.last().food.some(f => f.id === remainsId) && a.last(), 'partly eaten carcass');
+  const after = await until(() => a.last().own.nutrition > 0 && !a.last().actors.find(actor => actor.id === a.id)?.feeding
+    && a.last().food.some(f => f.id === remainsId) && a.last(), 'partly eaten carcass after release');
   assert(after.own.kg > 12 && after.own.hunger > 98);
   assert.equal(after.ranks[0].id, a.id);
   const shared = await seen(b, after.tick);
@@ -151,8 +152,16 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   assert.deepEqual(shared.food, after.food);
   console.log('Hunted a live rabbit and replicated partial feeding, growth, and rank');
 
+  await a.page.keyboard.press('g');
+  const picked = await until(() => a.last().own.carrying && a.last().food.find(f => f.id === remainsId)?.carrier === a.id && a.last(), 'first dragon picked up the carcass');
+  assert.equal((await seen(b, picked.tick)).food.find(f => f.id === remainsId).carrier, a.id);
+  assert.equal(picked.food.find(f => f.id === remainsId).amount, after.food.find(f => f.id === remainsId).amount);
+  assert.equal(picked.own.fight.breath.range, 0);
+  await a.page.keyboard.press('g');
+  const dropped = await until(() => !a.last().own.carrying && a.last().food.find(f => f.id === remainsId), 'first dragon dropped the carcass');
+  assert.equal(dropped.amount, picked.food.find(f => f.id === remainsId).amount);
   await focus(b);
-  await walk(b, corpse, 2.7);
+  await walk(b, dropped, 2.7);
   await b.page.keyboard.down('e');
   await until(() => b.last().own.nutrition > 0 && !b.last().food.some(f => f.id === remainsId), 'second dragon exhausted the food');
   await b.page.keyboard.up('e');
@@ -162,9 +171,14 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   const banks = [];
   for (let x = lake.x - 18; x <= lake.x - 7; x++) for (let z = lake.z - 6; z <= lake.z + 6; z++) {
     const point = { x, z, y: terrainHeight(x, z) };
-    if (safeGround(x, z, b.last().own.scale) && shoreWater(point)) banks.push(point);
+    if (!safeGround(x, z, b.last().own.scale) || !shoreWater(point)) continue;
+    const margin = [-.75, 0, .75].flatMap(dx => [-.75, 0, .75].map(dz => ({ x: x + dx, z: z + dz })));
+    const clearance = margin.filter(({ x, z }) => safeGround(x, z, b.last().own.scale)
+      && shoreWater({ x, z, y: terrainHeight(x, z) })).length;
+    banks.push({ ...point, clearance });
   }
-  const bank = banks.sort((l, r) => distance(l, { x: 25, z: 110 }) - distance(r, { x: 25, z: 110 }))[0];
+  const nearBank = { x: 25, z: 110 };
+  const bank = banks.sort((l, r) => r.clearance - l.clearance || distance(l, nearBank) - distance(r, nearBank))[0];
   assert(bank);
   await walk(b, { x: 5, z: 94 }, 3);
   await walk(b, { x: 17, z: 105 }, 2);
@@ -207,14 +221,34 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   });
   assert.match(await b.page.locator('#recap').innerText(), /Defeated by Aster/);
   await b.page.screenshot({ path: 'artifacts/dragon-recap.png' });
+  await b.page.locator('#spectate').click();
+  await b.page.locator('#lookout-controls').waitFor({ state: 'visible' });
+  const watching = b.messages.filter(message => message.type === 'snapshot').length;
+  await sleep(380);
+  assert.equal(b.messages.filter(message => message.type === 'snapshot').length, watching, 'lookout receives no live snapshots');
   const n = b.messages.length;
-  await b.page.getByRole('button', { name: 'Hatch again' }).click();
+  await b.page.locator('#lookout-hatch').click();
   const reborn = await until(() => b.messages.slice(n).find(m => m.type === 'snapshot'), 'new life after recap');
   assert.notEqual(reborn.own.id, b.id);
   assert.equal(reborn.own.kg, 12);
   assert.equal(reborn.own.stage, 'Hatchling');
   assert.equal(reborn.own.nutrition, 0);
   assert.equal(reborn.own.health, reborn.own.healthMax);
+  await focus(a);
+  await walk(a, { x: 39, z: 112 }, 2.2);
+  const swimming = await until(() => a.last().own.motion.mode === 'swim' && a.last(), 'dragon entered freshwater');
+  assert.equal((await seen(b, swimming.tick)).actors.find(actor => actor.id === a.id).mode, 'swim');
+  await walk(a, { x: 71, z: 118 }, 2);
+  await until(() => a.last().own.interaction?.name === 'Glasswater', 'river water is in reach while swimming');
+  await a.page.locator('#interaction[data-kind="drink"]').waitFor({ state: 'visible' });
+  const beforeRiver = a.last().own.hydration;
+  await a.page.keyboard.down('e');
+  const drink = await until(() => a.last().own.drinking && a.last().own.hydration > Math.min(99, beforeRiver + 1) && a.last(), 'river hydration increased');
+  assert((await seen(b, drink.tick)).actors.find(actor => actor.id === a.id)?.drinking);
+  await a.page.screenshot({ path: 'artifacts/dragon-river-drinking.png' });
+  await a.page.keyboard.up('e');
+  await walk(a, bank, 1.3);
+  await until(() => a.last().own.motion.mode === 'ground', 'dragon walked out of freshwater');
   assert.deepEqual(errors, []);
 });
 

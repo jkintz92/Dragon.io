@@ -36,3 +36,36 @@ A browser context uses a normal WebGL game client in an isolated profile. Browse
 - `npm run test:browser` passed both suites on Chromium 158 with Intel Iris Xe acceleration. The survival suite drove two independent browser profiles through real mouse/key intents. One guest hunted a rabbit, each ate from the same finite carcass, and both saw matching food and rank snapshots. The second guest drank at Coastwater, died to the first guest’s breath, rendered the death recap and rehatched at 12 kg with a fresh life ID. The first guest observed the one corpse and the removal of the defeated life from the leaderboard. The flight and input-release suite passed under protocol 2.
 - `node tools/calibrate-growth.ts coast` ended in dehydration after 9:52. `node tools/calibrate-growth.ts valley` produced a 480.06 kg Adult after 23:21 of simulated time. See [balancing](BALANCING.md) for the workload, repeat instructions and limitations.
 - `npm start` started the compiled build on loopback. The root route returned HTTP 200 and the health endpoint reported protocol 2, 41 wildlife and progressing 20 Hz ticks.
+
+## Cloudflare deployment verification
+
+The linked Workers Free build succeeded on GitHub commit `bb16f6a`. On the public Worker, two isolated Chromium profiles joined, shared one arena, hunted and fed from the same carcass, drank, fought and rehatched. The follow-up fix ignores stale inputs from a defeated life so the death recap stays visible until the player chooses their next action.
+
+## Milestone 3 recorded results
+
+- `npm run typecheck`, `npm test` (15 tests), `npm run build`, and `npm run test:browser` (both suites) passed. The unattended arena test measured autonomous feeding, drinking, kills, deaths, takeoffs and replacement. Admission tests cover mixed stages, safe AI replacement and full-capacity rejection.
+- The browser suite verified both attack readouts appear with ranges, breath and bite damage display only after confirmed hits, and same-tick replication still works. The two-guest survival regression completed through defeat and rehatching.
+- `node tools/smoke-cloudflare.mjs http://127.0.0.1:8787` passed on the local 50-slot competitive build. Independent browsers joined amidst AI, saw the AI ranks, and observed matching authoritative movement.
+- `node tools/benchmark-island.ts` ran 90 simulated seconds of roaming and a crowded carcass scenario. See [performance](PERFORMANCE.md) for timing and population counts. Sustained network load and 100-slot validation remain later gates.
+
+## Milestone 4 and visual combat results
+
+- `npm run typecheck`, `npm test` (19 tests), `npm run build`, and `npm run test:browser` (all three suites) passed.
+- Two local Chromium guests confirmed the text-free aim markers and actual breath/bite impact flashes. The survival regression still completed hunting, shared feeding, drinking, combat, a terrain-only death lookout, and immediate rehatching. The defeated browser received no live world snapshots while viewing the lookout.
+- The continuity browser suite used an actual SQLite database. It checked the protected guest cookie, refusal of a second controller from the same browser profile, movement cancelling a save, saved dragon identity after both browser and authority restart, a persisted keybind and reconnect to the same active life.
+- Automated SQLite and simulation coverage included mass and reserve restoration, wildlife and carcass state, rejection of combat logout, damage while disconnected, both deaths committed together, and cosmetic unlocks surviving a fresh hatchling.
+- `node tools/smoke-cloudflare.mjs http://127.0.0.1:8791` passed with two Chromium clients against the local Wrangler emulator and its SQLite Durable Object. This milestone was not pushed to the live Worker.
+
+## Milestone 5 recorded results
+
+- Run `npm run typecheck`, `npm test`, `npm run build`, and `npm run test:browser`. The 24 automated tests include all six hatch regions, real shelter and shoreline collision, swim entry and exit, updraft climb and stamina, cinder hazard damage, time-limited tracks and scent, wildlife and forage replenishment, and checkpointed vegetation damage and regrowth.
+- The four local Chromium suites use two independent browser contexts for multiplayer scenarios. Same-tick frames showed matching weather, roar, rest, movement and attack states. A seeded late-night checkpoint exercised rain and mountain visibility. Guests used the terrain map, hunted, picked up and dropped the same carcass, shared the remaining food, drank, rehatched, swam and returned to dry land. The continuity suite still exercised a SQLite restart.
+- Reviewed rendered images of flight, the map, rain in Frostpeak and swimming at Coastwater. The adult calibration used the fixed-step Arena with ordinary flight and landing intents. It landed 2,735 m from the start after 2 minutes 12 seconds with 15.8% water. See [performance](PERFORMANCE.md) for the route and 50-slot ecology workloads.
+
+- Two Chromium guests joined the local Wrangler 4.169.1 preview and observed identical movement on the same authoritative tick. The Windows sandbox blocked Wrangler from bundling files through its AppData cache path, so this run used the repository's esbuild executable and Wrangler's local prebundled mode with the same assets and Durable Object binding.
+
+## Milestone 6 recorded results
+
+- Type checking, the build, and all 29 automated tests passed. The new combat tests verify confirmed hit amounts, health concealment, directional wing injuries, safe gliding with an injured wing, the rear tail strike, buffet displacement, one committed dive hit, and collision cooldowns. They also verify hydration from lake, river, and open-ocean surfaces.
+- All four Chromium browser suites passed with independent multiplayer guests. Both guests saw the same health decrease on the same tick. The attack preview appeared before the shot. The impact flash and optional damage number appeared on contact. The survival run exercised hunting, shared finite feeding, carry and drop, ground drinking, river drinking while swimming, and the observer's drinking animation.
+- Reviewed rendered combat, impact and river cues at desktop test resolutions. See [balance measurements](BALANCING.md) for the growth and species matchups.

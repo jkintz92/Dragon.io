@@ -7,12 +7,42 @@ export const bindings = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   sprint: ['ShiftLeft', 'ShiftRight'], flight: ['KeyF'], glide: ['KeyC'],
-  breath: ['Space', 'Mouse0'], melee: ['Mouse2', 'KeyV'], interact: ['KeyE']
+  breath: ['Space', 'Mouse0'], melee: ['KeyV', 'Mouse2'], tail: ['KeyZ'], buffet: ['KeyB'], interact: ['KeyE'], map: ['KeyM'], rest: ['KeyX'], scent: ['KeyQ'], roar: ['KeyR'], carry: ['KeyG']
 } as const;
-const codes: Set<string> = new Set(Object.values(bindings).flat());
+export type ControlAction = keyof typeof bindings;
+export type Bindings = Record<ControlAction, string[]>;
+export function defaultBindings(): Bindings {
+  return Object.fromEntries(Object.entries(bindings).map(([action, keys]) => [action, [...keys]])) as Bindings;
+}
+export function keyName(code: string) {
+  return code.replace(/^Key|^Digit/, '').replace('Left', '←').replace('Right', '→').replace('Up', '↑').replace('Down', '↓')
+    .replace('Shift←', 'Shift').replace('Arrow', '').replace('Mouse0', 'LMB').replace('Mouse2', 'RMB');
+}
+export const canBind = (key: string) => /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|Shift(Left|Right)|Backquote|Bracket(Left|Right))$/.test(key);
+export function loadBindings(): Bindings {
+  const result = defaultBindings();
+  try {
+    const stored = JSON.parse(localStorage.getItem('dragon-keymap-v1') ?? '{}') as Partial<Record<ControlAction, string>>;
+    for (const action of Object.keys(bindings) as ControlAction[]) {
+      const code = stored[action];
+      if (code && canBind(code)) {
+        result[action] = [code, ...result[action].slice(1).filter(value => value !== code)];
+      }
+    }
+  } catch { return defaultBindings(); }
+  const established = new Set(Object.entries(result).filter(([key]) => key !== 'tail' && key !== 'buffet').flatMap(([, keys]) => keys));
+  for (const action of ['tail', 'buffet'] as const) {
+    if (established.has(result[action][0])) {
+      result[action] = [['KeyJ', 'KeyK', 'BracketLeft', 'BracketRight'].find(key => !established.has(key)) ?? bindings[action][0]];
+    }
+    established.add(result[action][0]);
+  }
+  const codes = Object.values(result).flat();
+  return new Set(codes).size === codes.length ? result : defaultBindings();
+}
 
-export interface Settings { sensitivity: number; fov: number; invert: boolean; shadows: boolean; resolution: 'auto' | 'native' | 'reduced' }
-export const defaults: Settings = { sensitivity: 1, fov: CAMERA.fieldOfView, invert: false, shadows: true, resolution: 'auto' };
+export interface Settings { sensitivity: number; fov: number; invert: boolean; shadows: boolean; resolution: 'auto' | 'native' | 'reduced'; volume: number; effects: number; damageNumbers: boolean }
+export const defaults: Settings = { sensitivity: 1, fov: CAMERA.fieldOfView, invert: false, shadows: true, resolution: 'auto', volume: .55, effects: .7, damageNumbers: false };
 export function loadSettings(): Settings {
   try {
     const value = JSON.parse(localStorage.getItem('dragon-controls-v1') ?? '{}');
@@ -20,8 +50,10 @@ export function loadSettings(): Settings {
       sensitivity: typeof value.sensitivity === 'number' ? clamp(value.sensitivity, .35, 2.5) : defaults.sensitivity,
       fov: typeof value.fov === 'number' ? clamp(value.fov, 50, 85) : defaults.fov,
       invert: value.invert === true,
-      shadows: value.shadows !== false,
-      resolution: value.resolution === 'native' || value.resolution === 'reduced' ? value.resolution : 'auto'
+      shadows: value.shadows !== false, damageNumbers: value.damageNumbers === true,
+      resolution: value.resolution === 'native' || value.resolution === 'reduced' ? value.resolution : 'auto',
+      volume: typeof value.volume === 'number' ? clamp(value.volume, 0, 1) : defaults.volume,
+      effects: typeof value.effects === 'number' ? clamp(value.effects, 0, 1) : defaults.effects
     };
   } catch { return { ...defaults }; }
 }
@@ -31,9 +63,10 @@ export class Controls {
   pitch = .01;
   distance: number = CAMERA.distance;
   active = false;
+  keys = loadBindings();
   private locked = false;
   private dragging = false;
-  private flightTap = false;
+  private queued = 0;
   private held = new Set<string>();
 
   constructor(private readonly canvas: HTMLCanvasElement, readonly settings: Settings,
@@ -44,9 +77,11 @@ export class Controls {
         this.pause();
         return;
       }
-      if (!codes.has(e.code)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || !Object.values(this.keys).some(codes => codes.includes(e.code))) return;
       e.preventDefault();
-      if (e.code === 'KeyF' && !e.repeat) this.flightTap = true;
+      if (!e.repeat) for (const action of ['flight', 'rest', 'scent', 'roar', 'carry', 'tail', 'buffet'] as const) {
+        if (this.matches(action, e.code)) this.queued |= ACTION[action];
+      }
       this.held.add(e.code);
     });
     window.addEventListener('keyup', e => this.held.delete(e.code));
@@ -95,7 +130,7 @@ export class Controls {
   clear() {
     this.held.clear();
     this.dragging = false;
-    this.flightTap = false;
+    this.queued = 0;
     this.released();
   }
 
@@ -106,14 +141,16 @@ export class Controls {
     this.paused();
   }
 
+  matches(action: ControlAction, code: string) { return this.keys[action].includes(code); }
+
   read(): Omit<Input, 'seq'> {
-    const held = (action: keyof typeof bindings) => bindings[action].some(key => this.held.has(key));
+    const held = (action: keyof typeof bindings) => this.keys[action].some(key => this.held.has(key));
     let buttons = 0;
-    for (const action of ['sprint', 'glide', 'breath', 'melee', 'interact'] as const) {
+    for (const action of ['sprint', 'glide', 'breath', 'melee', 'tail', 'buffet', 'interact', 'flight', 'rest', 'scent', 'roar', 'carry'] as const) {
       if (held(action)) buttons |= ACTION[action];
     }
-    if (this.flightTap || held('flight')) buttons |= ACTION.flight;
-    this.flightTap = false;
+    buttons |= this.queued;
+    this.queued = 0;
     return { yaw: this.yaw, pitch: this.pitch, buttons,
       forward: Number(held('forward')) - Number(held('back')),
       side: Number(held('right')) - Number(held('left')) };

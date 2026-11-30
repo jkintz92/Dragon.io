@@ -2,6 +2,7 @@ import { Arena } from '../apps/server/src/simulation/arena.ts';
 import { safeGround, shoreWater } from '../apps/server/src/simulation/ecology.ts';
 import type { Actor, Food } from '../packages/shared/src/protocol.ts';
 import { ACTION } from '../packages/shared/src/protocol.ts';
+import { RIVERS } from '../packages/shared/src/environment.ts';
 import { STEP } from '../packages/shared/src/movement.ts';
 import { LAKES, WILDLIFE } from '../packages/shared/src/survival.ts';
 import { angleDelta, clamp, lineClear, terrainHeight } from '../packages/shared/src/world.ts';
@@ -15,9 +16,20 @@ const sight = (from: Position, aHeight: number, to: Position, bHeight: number) =
   { ...to, y: terrainHeight(to.x, to.z) + bHeight }
 );
 const waterBanks: Position[] = [];
-for (const lake of LAKES) for (let x = lake.x - 16; x <= lake.x + 16; x += 1.5) {
-  for (let z = lake.z - 16; z <= lake.z + 16; z += 1.5) {
-    if (safeGround(x, z, 1) && shoreWater(ground({ x, z }))) waterBanks.push({ x, z });
+for (const lake of LAKES) {
+  for (const ring of [.93, 1.04, 1.15]) for (let i = 0; i < 34; i++) {
+    const a = i * Math.PI * 2 / 34;
+    const point = { x: lake.x + Math.cos(a) * lake.radius * ring, z: lake.z + Math.sin(a) * lake.radius * ring };
+    if (safeGround(point.x, point.z, 1) && shoreWater(ground(point))) waterBanks.push(point);
+  }
+}
+for (const river of RIVERS) for (let i = 1; i < river.points.length; i++) {
+  const [x, z] = river.points[i - 1], [nx, nz] = river.points[i];
+  const length = Math.hypot(nx - x, nz - z);
+  for (let step = 1; step < length; step += 8) for (const side of [-1, 1]) {
+    const pad = side * (river.width + 1) / length;
+    const point = { x: x + (nx - x) * step / length + (nz - z) * pad, z: z + (nz - z) * step / length - (nx - x) * pad };
+    if (safeGround(point.x, point.z, 1) && shoreWater(ground(point))) waterBanks.push(point);
   }
 }
 
@@ -72,10 +84,12 @@ let prey: string | null = null, remains: Food | undefined, water: Position | und
 let yaw = early.motion.yaw, pitch = 0, buttons = 0, forward = 0;
 let next: Position | undefined, routeAt = 0, routeTarget: Position | undefined;
 let drinks = false, waterAt = 0;
+let frame = arena.snapshot('pilot');
 const avoided = new Set<Position>();
 const cutoffSeconds = 35 * 60;
 for (let seq = 1; seq <= cutoffSeconds / STEP; seq++) {
-  const state = arena.snapshot('pilot');
+  if (seq % 5 === 1) frame = arena.snapshot('pilot');
+  const state = frame;
   if (!state) break;
   const { own, actors, food } = state, { motion } = own;
   const time = seq * STEP;
@@ -95,9 +109,10 @@ for (let seq = 1; seq <= cutoffSeconds / STEP; seq++) {
       avoided.add(water);
       water = undefined;
     }
-    if (own.hydration < 48 && !water) {
-      water = waterBanks.filter(p => !avoided.has(p) && safeGround(p.x, p.z, own.scale))
-        .sort((a, b) => distance(a, motion) - distance(b, motion))[0];
+    if (own.hydration < 67 && !water) {
+      const close = waterBanks.filter(p => !avoided.has(p) && safeGround(p.x, p.z, own.scale))
+        .sort((a, b) => distance(a, motion) - distance(b, motion)).slice(0, 28);
+      water = close.find(p => segment(motion, p, own.scale)) ?? close[0];
       waterAt = time;
     }
     if (water && own.hydration > 97) { water = undefined; drinks = false; avoided.clear(); }
@@ -149,6 +164,19 @@ for (let seq = 1; seq <= cutoffSeconds / STEP; seq++) {
           }
         } else target = region === 'valley' ? { x: 5, z: 48 } : { x: 22, z: 40 };
       }
+    }
+    const threat = actors.filter(a => (a.kind === 'wolf' || a.kind === 'drake' || a.kind === 'wyvern')
+      && a.alive && distance(a, motion) < 24 && Math.abs(a.y - motion.y) < 6
+      && sight(motion, own.scale * 1.9, a, a.scale * 1.33 + .1))
+      .sort((a, b) => distance(a, motion) - distance(b, motion))[0];
+    if (threat && (own.scale < 1.8 || own.health < own.healthMax * .6)) {
+      target = undefined;
+      const range = distance(threat, motion);
+      yaw = ahead(motion, threat);
+      pitch = clamp(Math.atan2(threat.y + threat.scale * 1.34 - motion.y - own.scale * 2.42,
+        Math.max(2, range - own.scale * 2.24)), -.35, .34);
+      forward = 0;
+      buttons = (own.breathEnergy > 4 ? ACTION.breath : 0) | (range < 5 * own.scale ? ACTION.melee : 0);
     }
     if (target && distance(motion, target) > stop) {
       if (!next || !routeTarget || time >= routeAt || distance(target, routeTarget) > 4 || distance(motion, next) < 1.4) {

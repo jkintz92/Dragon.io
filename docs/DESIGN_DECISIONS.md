@@ -24,3 +24,46 @@
 | Grow continuously from assimilated food | Mass follows a concave curve, linear size follows cube-root scaling, and health preserves its fraction as the maximum increases. Time and kills alone provide no growth. Initial species differ in color, damage, durability, movement, endurance and metabolism using the same movement and combat systems. |
 | Keep short-lived ranks and death recaps server-side | Rank sorts live dragons by mass with stable ties. Recaps store cause, killer when known, time, mass, stage, kills and peak rank. A new life receives a new ID and full starting resources. |
 | Measure an intent-driven reference hunt | Run the same authority offline faster than wall time so a deterministic full growth route can be repeated locally. The pilot avoids predators early, navigates to water and uses ordinary action intents. Playtest timing and competing-player balance remain separate. |
+
+## Milestone 3
+
+| Decision | Reason and implications |
+| --- | --- |
+| Populate the local authority by default | The 50-slot local island includes human and AI lives. Cloudflare retains an eight-slot cap for its Free deployment configuration. Standalone test fixtures can still request an empty arena. |
+| Stagger AI decisions and query a spatial grid | Dragons make utility decisions using bounded line of sight, short sight memory and static water locations. Action intents use the human authority path. |
+| Reserve safe admission before removing an AI | Recent combatants, feeding dragons and dragons visible or close to humans are protected from administrative removal. Replacement produces no carcass. |
+| Give players separate server-derived attack guides | Breath and bite show their own range, projected centerlines and valid targets. Damage totals combine confirmed contacts by attack type, and the latest contact identifies the most recent target. |
+| Cull offscreen rigs and simplify distant dragons | Nearby dragons retain the full articulated rig. Distant dragons use a lightweight silhouette with animation and hysteresis when switching detail. |
+
+## Milestone 4
+
+| Decision | Reason and implications |
+| --- | --- |
+| Replace combat text with geometry and hit flashes | Separate three-dimensional outlines show the bite and breath envelopes. The bite ring shows its server-confirmed recovery. Impact marks use the coordinates of the last confirmed contact. |
+| Issue opaque browser credentials and store hashes | Same-origin HttpOnly cookies identify guests, with Secure on HTTPS. A bound socket is the only controller for a guest's active life. |
+| Save the island and guest data as an atomic SQLite checkpoint | Node stores the checkpoint in a local database. The Worker adapter uses the existing Durable Object SQLite binding. A restart makes restored connected players eligible to reconnect. Offline time does not advance the simulation. |
+| Preserve safe and vulnerable lifecycle states separately | Safe logout parks the life without a carcass. A disconnect clears intent and leaves the dragon in the arena. The server only parks it after grace and when safe. |
+| Keep the lookout terrain-only | It shows the surroundings of the user's last death. No live actor snapshots are sent to the defeated browser. |
+
+## Milestone 5
+
+| Decision | Reason and implications |
+| --- | --- |
+| Preserve the original starting terrain in the expanded heightmap | New ridges, slopes, riverbeds and sheltered interiors extend the existing island. The server and renderer use the same terrain samples, freshwater definitions and collision dimensions. |
+| Advance weather and ecology on the arena tick | A 35-minute day, deterministic weather, atmospheric wind and local thermal lift give clients the same gameplay conditions. Weather ramps its intensity and affects visibility, wind, thermal lift and wildlife movement. |
+| Use local signals and natural nests | Scent gives coarse bearings by category. Nearby footprints and quantized roars expire. Rest and crouch reduce the body profile. Natural nests improve recovery and stay open to attack. |
+| Preserve carcass identity while carried | The authority keeps the same food amount and expiry, slows the carrier, closes its attack guides, and drops the item on a strong hit, safe logout or death. |
+| Delimit replenishment with habitat slots and forage patches | Dead animals respawn after a cooldown away from active players. Forage regrows at fixed patch sites. Health telemetry exposes species counts, carcasses, available nutrition and replenishment activity. |
+| Store changed plants and regrow them when clear | Damaged cover progresses from scorched to fallen to sprout, and collision returns only when its footprint is clear. Save the changes and regrowth timers in SQLite. |
+| Make body size raise water demand less sharply than food demand | A fully hydrated Adult Verdant can land after the calibrated 2.74 km crossing with water left. Species, wind, route and player choices change the result. |
+
+## Milestone 6
+
+| Decision | Reason and implications |
+| --- | --- |
+| Render the attack axis and likely contact separately | The server samples terrain-clipped reach and resolves contacts against the same cone and hit zones. The preview stays distinct from a confirmed impact and has a separate cooldown cue. |
+| Show one health rail per visible actor | The authority sends a normalized fraction in range and with line of sight. The client also checks camera occlusion. A trailing amber fill shows recent damage. The optional number display groups repeated hits on one target and defaults off. |
+| Use committed close attacks with shared recovery | Bite, rear tail strike, fast dive strike and wing buffet have distinct windups, geometry, costs and follow-through. Buffet applies a short velocity impulse to smaller targets. Speed-sensitive impacts are capped and have a cooldown. |
+| Keep injuries bounded and recoverable | Attacks can hit either airborne wing. Injury reduces flight performance proportionally. Heat and corrosion share one lingering wound slot, physical strikes can bleed, and frost and storm have short effects. Saved dragons retain wounds and recovery time. |
+| Allow drinking anywhere water is physically accessible | Lake, river and open ocean all grant the same hydration. An authority-selected blue ripple marks a valid shore or swim spot. This changes the handoff's freshwater-only rule per the owner's request. |
+| Use a distinct procedural anatomy profile for each species | Body, neck, head, horn, wing and tail proportions differentiate the five rigs. Anatomical maturity blends continuously with size. The five breath styles share one hit solver. |

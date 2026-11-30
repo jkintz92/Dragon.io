@@ -6,7 +6,7 @@
   "assets": {
     "directory": "apps/client/dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/world", "/health"]
+    "run_worker_first": ["/world", "/health", "/guest"]
   },
   "durable_objects": {
     "bindings": [{ "name": "ISLAND", "class_name": "Island" }]

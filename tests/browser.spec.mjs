@@ -36,7 +36,9 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
 
   async function guest(name, color, screenshot) {
     const context = await browser.newContext({ viewport: { width: 800, height: 550 } });
-    if (software) await context.addInitScript(() => localStorage.setItem('dragon-controls-v1', JSON.stringify({ shadows: false })));
+    await context.addInitScript(({ software, screenshot }) => localStorage.setItem('dragon-controls-v1', JSON.stringify({
+      shadows: !software, damageNumbers: screenshot
+    })), { software, screenshot });
     const page = await context.newPage();
     const messages = [], inputs = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -68,18 +70,47 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   await until(() => a.last()?.players === 2 && b.last()?.players === 2);
   await a.page.bringToFront();
   if (await a.page.locator('#pause').isVisible()) await a.page.locator('#resume').click();
+  const firstSky = a.last();
+  assert.deepEqual(firstSky.island.sky, (await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === firstSky.tick))).island.sky);
+  await a.page.keyboard.press('x');
+  const rested = await until(() => a.last().own.resting && a.last());
+  const watchingRest = await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === rested.tick));
+  assert(watchingRest.actors.find(actor => actor.id === a.id)?.resting);
+  await a.page.keyboard.press('q');
+  await until(() => a.last().own.scent.length > 0);
+  await a.page.locator('#scent-wheel').waitFor({ state: 'visible' });
+  await a.page.keyboard.press('r');
+  await until(() => b.last().island.roars.length > 0);
+  await a.page.keyboard.press('x');
+  await until(() => !a.last().own.resting);
   const baseline = a.last().own.motion;
+  await a.page.locator('#breath-marker').waitFor({ state: 'visible' });
+  await a.page.locator('#bite-marker').waitFor({ state: 'visible' });
+  assert.equal(await a.page.locator('#attack-panel').count(), 0);
+  const effigyBar = a.page.locator('.creature-health[data-actor="effigy-a"]');
+  await effigyBar.waitFor({ state: 'visible' });
+  assert.equal(await effigyBar.getAttribute('aria-valuenow'), '100');
+  assert(await a.page.locator('#impact').isHidden());
+  assert.equal(a.last().own.fight.breath.targetId, 'effigy-a');
+  await a.page.screenshot({ path: resolve(out, 'dragon-combat-aim.png') });
   await a.page.keyboard.down('Space');
   const fired = await until(() => {
     const m = a.last();
-    return m.own.breathEnergy < 95 && m.actors.find(actor => actor.id === 'effigy-a')?.hit > 0 && m;
+    return m.own.breathEnergy < 95 && m.actors.find(actor => actor.id === a.id)?.breath
+      && m.actors.find(actor => actor.id === 'effigy-a')?.hit > 0
+      && m.own.fight.hits.some(hit => hit.victim === 'effigy-a' && hit.attack === 'breath') && m;
   });
-  console.log('Breath contact replicated');
+  await a.page.locator('#impact[data-attack=breath]').waitFor({ state: 'visible' });
+  await effigyBar.locator('.floating-damage').waitFor({ state: 'visible' });
+  assert(Number(await effigyBar.getAttribute('aria-valuenow')) < 100);
+  assert(fired.own.fight.hits.some(hit => hit.attack === 'breath' && hit.victim === 'effigy-a' && hit.amount > 0));
+  console.log('Breath contact replicated and shown on the combat HUD');
   await a.page.screenshot({ path: resolve(out, 'dragon-breath.png') });
   await a.page.keyboard.up('Space');
   const mirrored = await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === fired.tick));
   assert(mirrored.actors.find(actor => actor.id === a.id)?.breath);
   assert(mirrored.actors.find(actor => actor.id === 'effigy-a')?.hit > 0);
+  assert.equal(mirrored.actors.find(actor => actor.id === 'effigy-a')?.hp, fired.actors.find(actor => actor.id === 'effigy-a')?.hp);
 
   await a.page.keyboard.down('w');
   await until(() => a.last().own.motion.z < baseline.z - 9.5);
@@ -93,6 +124,7 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   await a.page.keyboard.down('v');
   await until(() => a.last().actors.find(actor => actor.id === a.id)?.bite > .45);
   await until(() => a.last().actors.find(actor => actor.id === 'effigy-a')?.hit > 0);
+  await a.page.locator('#impact[data-attack=bite]').waitFor({ state: 'visible' });
   await a.page.keyboard.up('v');
   console.log('Ground movement and melee verified');
 

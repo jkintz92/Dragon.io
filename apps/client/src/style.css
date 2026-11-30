@@ -136,3 +136,102 @@ select { font: inherit; font-size: .82rem; color: #f2ebd9; padding: 6px 8px; bor
   font-size: .73rem; text-align: center; box-shadow: 0 6px 25px #1119156c; }
 #region-map { display: block; border-radius: 2px; }
 @media (max-width: 690px) { .region-preview { display: none; } }
+
+
+.attack-marker, #impact { position: absolute; translate: -50% -50%; pointer-events: none; }
+#breath-marker { width: 11px; height: 11px; rotate: 45deg; border: 2px solid #ffca89;
+  box-shadow: 0 0 0 1px #27130ed9, inset 0 0 0 1px #27130ed9; }
+#bite-marker { width: 17px; height: 17px; border: 2px solid #a1ddff; border-radius: 50%;
+  box-shadow: 0 0 0 1px #1b2530; }
+#bite-marker.recovering { border-color: transparent; background: conic-gradient(#a1ddff var(--bite-fill), #95d8fa25 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 0); box-shadow: none; }
+#bite-marker.charging { scale: 1.42; border-width: 3px; }
+#bite-marker.target-in-range, #breath-marker.target-in-range { border-color: #deffae; box-shadow: 0 0 8px #e0ff9ca6; }
+.attack-marker.blocked { opacity: .55; }
+#impact { z-index: 2; width: 34px; height: 34px; color: #ffe6a7; }
+#impact i { position: absolute; top: calc(50% - 4px); left: calc(50% - 1px); width: 2px; height: 9px;
+  border-radius: 2px; background: currentColor; box-shadow: 0 0 2px #351009, 0 0 5px #ffcf87;
+  transform: rotate(var(--arm)) translateY(-13px); }
+#impact i:nth-child(1) { --arm: 45deg; } #impact i:nth-child(2) { --arm: 135deg; }
+#impact i:nth-child(3) { --arm: 225deg; } #impact i:nth-child(4) { --arm: 315deg; }
+#impact[data-attack="bite"] { color: #e2f7ff; }
+#impact[data-attack="bite"] i { height: 12px; width: 3px; box-shadow: 0 0 2px #162a35, 0 0 5px #8fd8ff; }
+
+#returning { max-width: 355px; }
+#saved-dragon { color: #f1d3a0; margin: 10px 0; font-size: .87rem; }
+#records, #key-settings { margin: 10px 0; color: #ded7bf; font-size: .79rem; max-width: 355px; }
+#records summary, #key-settings summary { cursor: pointer; color: var(--copper); }
+#record-values { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; }
+#record-values dd { margin: 0; }
+#key-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; margin: 4px 0; }
+#key-list div { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: 4px; padding: 3px 0; }
+#key-list button { color: #f1e9d5; background: #202e27; min-width: 25px; border: 1px solid var(--border); border-radius: 3px; }
+#key-status { margin: 3px 0; min-height: 1em; }
+#lookout-controls { position: fixed; right: 22px; bottom: 22px; z-index: 5; min-width: 150px; }
+.island-map { width: min(540px, 92vw); }
+.map-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.map-controls button { width: auto; min-width: 38px; margin: 0; }
+.map-controls #close-map { flex: 1; }
+#travel-map { cursor: grab; touch-action: none; display: block; margin: 8px auto 14px; width: min(100%, 485px); max-height: 63vh; object-fit: contain; }
+#logout-hud { position: absolute; bottom: 130px; left: 50%; transform: translateX(-50%); width: 110px; padding: 6px 9px;
+  border: 1px solid #e2bb7561; border-radius: 9px; background: #12201bdc; }
+#logout-meter { display: block; --meter: #e5b979; }
+@media (max-height: 570px) {
+  .entry h1 { font-size: 3.6rem; margin-block: 7px; }
+  .entry .description, .entry form { margin-block: 8px; }
+  .entry fieldset { margin-block: 10px; }
+}
+#map-panel { z-index: 3; }
+
+#weather-indicator { font-style: normal; color: #f5d397; font-size: .88rem; }
+#scent-wheel { position: absolute; left: 36px; bottom: 174px; width: 76px; height: 76px;
+  border: 1px solid #cccab077; border-radius: 50%; background: #142022b0; }
+#scent-wheel span { position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% + var(--ox)),calc(-50% + var(--oy)));
+  color: #ffe7a1; background: #26312e; border-radius: 50%; padding: 2px 4px; font-size: .74rem; line-height: 1; }
+#scent-wheel span[title="water"] { color: #9ce5ec; }
+#scent-wheel span.faint { opacity: .57; }
+#field-signals { position: absolute; left: 50%; top: 15%; transform: translateX(-50%); padding: 4px 8px;
+  border-radius: 5px; background: #162424dd; color: #e5daad; font-size: .8rem; }
+
+#creature-bars { position: absolute; inset: 0; pointer-events: none; }
+.creature-health {
+  --hp: 100%; --trail: 100%;
+  position: absolute; translate: -50% -50%; height: 5px; border: 1px solid #131a18;
+  border-radius: 5px; background: #182420d9; box-shadow: 0 1px 3px #1018139e;
+  isolation: isolate; pointer-events: none;
+}
+.creature-health::before, .creature-health::after {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: var(--hp); border-radius: 3px;
+  background: #afcf92;
+}
+.creature-health::before { width: var(--trail); background: #ffc672; }
+.creature-health.recent::after { background: #dd985d; }
+.creature-health.is-target { height: 7px; box-shadow: 0 0 0 1px #ddf4b6, 0 1px 5px #101813; }
+.creature-health.is-target::after { background: #dbf4ab; }
+.floating-damage {
+  position: absolute; left: 50%; bottom: 9px; translate: -50% 0; color: #ffeaac;
+  font-weight: 750; font-variant-numeric: tabular-nums; font-size: .94rem;
+  text-shadow: -1px -1px 1px #211d17, 1px 1px 2px #211d17, 0 2px 5px #211d17;
+}
+.attack-marker.exhausted { opacity: .35; }
+#bite-marker[data-strike="dive"] { border-radius: 25% 50% 42% 50%; }
+#bite-marker[data-strike="buffet"], #bite-marker[data-strike="tail"] { border-radius: 25%; }
+#impact[data-attack="dive"], #impact[data-attack="tail"], #impact[data-attack="buffet"] { color: #dcf9ff; }
+#interaction[data-kind="drink"] { border: 1px solid #638c8c; }
+#interaction[data-kind="drink"] i {
+  display: inline-block; width: .6rem; height: .6rem; margin-inline: 0 .35rem; rotate: -45deg;
+  border-radius: 54% 0 58% 58%; color: #a3e8fb; background: currentColor;
+}
+#interaction.drinking i { box-shadow: 0 0 8px #a3e8fb; }
+#injury-cues { display: flex; gap: .4rem; color: #fac38b; padding-left: 1.5rem; }
+#injury-cues[hidden], #injury-cues i[hidden] { display: none; }
+#injury-cues i { font-size: .8rem; font-style: normal; }
+#injury-bleed { color: #f49185; }
+#injury-wing, #injury-frost { color: #b0d7f1; }
+
+.attack-contact {
+  position: absolute; translate: -50% -50%; width: 13px; height: 13px; border: 1px solid #e4ffc1;
+  box-shadow: 0 0 0 1px #162619; pointer-events: none; opacity: .9;
+}
+.breath-contact { rotate: 45deg; width: 9px; height: 9px; }
+.strike-contact { border-radius: 50%; border-color: #b2e9ff; }

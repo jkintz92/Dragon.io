@@ -8,12 +8,15 @@ import type { ServerMessage } from '../packages/shared/src/protocol.ts';
 import { serve } from '../apps/server/src/net/server.ts';
 
 test('independent WebSocket clients share one authority and cleanly free slots', { timeout: 12000 }, async t => {
-  const server = await serve({ port: 0, capacity: 2 });
+  const server = await serve({ port: 0, capacity: 2, rules: { logoutSeconds: 1, combatSeconds: 1, reconnectSeconds: 1, checkpointSeconds: 1 } });
   t.after(() => server.close());
   const base = '127.0.0.1:' + server.port;
   const origin = 'http://' + base;
   async function peer() {
-    const socket = new WebSocket('ws://' + base + '/world', { origin });
+    const guest = await fetch(origin + '/guest', { method: 'POST', headers: { origin } });
+    assert(guest.ok);
+    const cookie = guest.headers.get('set-cookie')!.split(';')[0];
+    const socket = new WebSocket('ws://' + base + '/world', { origin, headers: { cookie } });
     const messages: ServerMessage[] = [];
     socket.on('message', raw => messages.push(JSON.parse(raw.toString()) as ServerMessage));
     await once(socket, 'open');
@@ -66,7 +69,9 @@ test('independent WebSocket clients share one authority and cleanly free slots',
   const close = once(a.socket, 'close');
   a.socket.send('x'.repeat(513));
   assert.equal((await close)[0], 1009);
-  const deadline = performance.now() + 3000;
+  const retained = await (await fetch(origin + '/health')).json() as { players: number };
+  assert.equal(retained.players, 2);
+  const deadline = performance.now() + 4000;
   while (performance.now() < deadline) {
     const current = await (await fetch(origin + '/health')).json() as { players: number };
     if (current.players === 1) break;

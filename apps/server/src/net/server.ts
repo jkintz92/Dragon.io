@@ -1,29 +1,58 @@
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { WebSocket, WebSocketServer } from 'ws';
 import { parseClient } from '../../../../packages/shared/src/protocol.ts';
 import type { ServerMessage } from '../../../../packages/shared/src/protocol.ts';
-import { NETWORK, VERSION, WORLD_SEED } from '../../../../packages/shared/src/tuning.ts';
+import { NETWORK, VERSION } from '../../../../packages/shared/src/tuning.ts';
 import { Arena } from '../simulation/arena.ts';
+import { Guests } from './guests.ts';
+import type { ContinuityRules, Seat } from './guests.ts';
+import { sqlite } from './store.ts';
 
-interface Options { port: number; capacity?: number; staticRoot?: string; clientPort?: number }
+interface Options { populate?: boolean; port: number; capacity?: number; staticRoot?: string; clientPort?: number;
+  storage?: string; rules?: ContinuityRules }
 const HOST = '127.0.0.1';
 const mime: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript' };
 
 export async function serve(options: Options) {
-  const arena = new Arena(options.capacity);
-  const peers = new Map<WebSocket, { id: string | null; defeated: boolean; alive: boolean; count: number; window: number }>();
-  const joined = new Map<string, WebSocket>();
+  const arena = new Arena(options.capacity, options.populate);
+  const store = sqlite(options.storage ?? ':memory:');
+  let guests: Guests;
+  try { guests = new Guests(arena, store, options.rules); }
+  catch (error) { store.close(); throw error; }
+
+  const peers = new Map<WebSocket, Seat>();
+  const stale = new Set<WebSocket>();
   const dtMs = 1000 / NETWORK.tickHz;
   let skipped = 0, maxTickMs = 0;
+  let stopping = false;
+  function validOrigin(origin: string | undefined) {
+    const port = (http.address() as { port: number }).port;
+    return [port, options.clientPort ?? 5173].some(p => origin === 'http://127.0.0.1:' + p || origin === 'http://localhost:' + p);
+  }
   const http = createServer(async (req, res) => {
     const path = (req.url ?? '/').split('?')[0];
+    if (path === '/guest') {
+      if (req.method !== 'POST' || (req.headers.origin && !validOrigin(req.headers.origin))) {
+        res.writeHead(403).end();
+        return;
+      }
+      try {
+        const result = await guests.visit(req.headers.cookie, false);
+        if (result.cookie) res.setHeader('Set-Cookie', result.cookie);
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(result.profile));
+      } catch {
+        res.writeHead(503).end('Guest storage unavailable');
+      }
+      return;
+    }
     if (path === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ ok: true, protocol: VERSION, tick: arena.tick, tickHz: NETWORK.tickHz,
-        players: arena.players.size, connections: peers.size, wildlife: arena.animals.size, carcasses: arena.food.size, capacity: arena.capacity, skipped, maxTickMs }));
+        players: arena.humanCount, bots: arena.players.size - arena.humanCount, connections: peers.size,
+        ...arena.ecologyMetrics(), capacity: arena.capacity, skipped, maxTickMs }));
       return;
     }
     if (options.staticRoot && (path === '/' || path.startsWith('/assets/'))) {
@@ -34,138 +63,102 @@ export async function serve(options: Options) {
           res.writeHead(200, { 'Content-Type': mime[file.split('.').at(-1) ?? ''] ?? 'application/octet-stream' });
           res.end(content);
           return;
-        } catch { /* Vite assets may be absent before build. */ }
+        } catch { /* Build artifacts may be absent before local compilation. */ }
       }
     }
     res.writeHead(404).end('Not found');
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: NETWORK.maxPayloadBytes, perMessageDeflate: false });
-  http.on('upgrade', (req, sock, head) => {
-    const port = (http.address() as { port: number }).port;
-    const origins = new Set([port, options.clientPort ?? 5173].flatMap(p => [
-      'http://127.0.0.1:' + p, 'http://localhost:' + p
-    ]));
-    if (req.url !== '/world' || !req.headers.origin || !origins.has(req.headers.origin)
-      || peers.size >= arena.capacity + 12) {
+  http.on('upgrade', async (req, sock, head) => {
+    sock.on('error', () => sock.destroy());
+    if (req.url !== '/world' || !validOrigin(req.headers.origin) || peers.size >= arena.capacity + 12) {
       sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
-    wss.handleUpgrade(req, sock, head, ws => wss.emit('connection', ws));
-  });
-
-  const send = (ws: WebSocket, value: ServerMessage) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
-    if (ws.bufferedAmount > NETWORK.maxBufferedBytes) {
-      ws.terminate();
+    const guest = await guests.authenticate(req.headers.cookie).catch(() => null);
+    if (!guest || stopping || peers.size >= arena.capacity + 12) {
+      sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
-    ws.send(JSON.stringify(value));
-  };
-  const error = (ws: WebSocket, message: string) => send(ws, { type: 'error', message });
+    if (!sock.destroyed) wss.handleUpgrade(req, sock, head, ws => attach(ws, guest));
+  });
 
-  wss.on('connection', ws => {
-    const peer = { id: null as string | null, defeated: false, alive: true, count: 0, window: performance.now() };
-    peers.set(ws, peer);
-    ws.on('error', () => { /* close handler releases the slot. */ });
-    ws.on('pong', () => { peer.alive = true; });
+  function attach(ws: WebSocket, guest: string) {
+    function send(value: ServerMessage) {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (ws.bufferedAmount > NETWORK.maxBufferedBytes) { ws.terminate(); return; }
+      ws.send(JSON.stringify(value));
+    }
+    const seat = guests.attach(guest, send);
+    peers.set(ws, seat);
+    let count = 0, window = performance.now();
+    ws.on('error', () => { /* close releases the socket while the life remains vulnerable. */ });
+    ws.on('pong', () => stale.delete(ws));
     ws.on('close', () => {
-      if (peer.id) {
-        arena.players.delete(peer.id);
-        joined.delete(peer.id);
-      }
       peers.delete(ws);
+      stale.delete(ws);
+      if (!stopping) guests.disconnect(seat);
     });
     ws.on('message', (data, binary) => {
       const now = performance.now();
-      if (now - peer.window >= 1000) {
-        peer.window = now;
-        peer.count = 0;
-      }
-      if (++peer.count > NETWORK.maxMessagesPerSecond) {
-        ws.close(1008, 'Rate limit');
-        return;
-      }
+      if (now - window >= 1000) { window = now; count = 0; }
+      if (++count > NETWORK.maxMessagesPerSecond) { ws.close(1008, 'Rate limit'); return; }
       let raw: unknown;
-      try { if (!binary) raw = JSON.parse(data.toString()); } catch { /* rejected below */ }
+      try { if (!binary) raw = JSON.parse(data.toString()); } catch { /* Rejected below. */ }
       const message = parseClient(raw);
-      if (!message) return error(ws, 'Invalid message.');
-      if (message.type === 'input') {
-        if (!peer.id) {
-          if (!peer.defeated) error(ws, 'Join the island first.');
-          return;
-        }
-        arena.setInput(peer.id, message);
-        return;
-      }
-      if (peer.id) return error(ws, 'Already on the island.');
-      const id = randomUUID();
-      const name = message.name.replace(/[^\p{L}\p{N} ._'-]/gu, '').trim().slice(0, 24) || 'Guest ' + id.slice(0, 4);
-      const region = arena.join(id, name, message.palette, message.region);
-      if (!region) return error(ws, arena.players.size >= arena.capacity ? 'The island is full. Try again shortly.'
-        : 'No quiet hatch site is available. Try again shortly.');
-      peer.id = id;
-      peer.defeated = false;
-      joined.set(id, ws);
-      send(ws, { type: 'welcome', version: VERSION, seed: WORLD_SEED, id, region, yaw: arena.players.get(id)!.motion.yaw });
-      const snapshot = arena.snapshot(id);
-      if (snapshot) send(ws, snapshot);
+      if (!message) return send({ type: 'error', message: 'Invalid message.' });
+      guests.receive(seat, message);
     });
-  });
+  }
   const heartbeat = setInterval(() => {
-    for (const [ws, peer] of peers) {
-      if (!peer.alive) ws.terminate();
-      else { peer.alive = false; ws.ping(); }
+    for (const ws of peers.keys()) {
+      if (stale.has(ws)) ws.terminate();
+      else { stale.add(ws); ws.ping(); }
     }
   }, 5000);
 
-  await new Promise<void>((ready, reject) => {
-    http.once('error', reject);
-    http.listen(options.port, HOST, () => { http.removeListener('error', reject); ready(); });
-  });
+  try {
+    await new Promise<void>((ready, reject) => {
+      http.once('error', reject);
+      http.listen(options.port, HOST, () => { http.removeListener('error', reject); ready(); });
+    });
+  } catch (error) { clearInterval(heartbeat); store.close(); throw error; }
 
   let next = performance.now() + dtMs;
   let timer: ReturnType<typeof setTimeout>;
-  const loop = () => {
+  function loop() {
     const now = performance.now();
     let steps = 0;
-    while (now >= next && steps < NETWORK.maxCatchUpTicks) {
-      const started = performance.now();
-      for (const defeat of arena.step()) {
-        const ws = joined.get(defeat.id);
-        if (!ws) continue;
-        const peer = peers.get(ws);
-        if (peer) { peer.id = null; peer.defeated = true; }
-        joined.delete(defeat.id);
-        send(ws, { type: 'defeat', recap: defeat.recap });
-      }
-      if (arena.tick % (NETWORK.tickHz / NETWORK.snapshotHz) === 0) {
-        for (const [id, ws] of joined) {
-          const snapshot = arena.snapshot(id);
-          if (snapshot) send(ws, snapshot);
-        }
-      }
-      maxTickMs = Math.max(maxTickMs, performance.now() - started);
+    while (now >= next && steps++ < NETWORK.maxCatchUpTicks) {
+      const entered = performance.now();
+      guests.step();
+      maxTickMs = Math.max(maxTickMs, performance.now() - entered);
       next += dtMs;
-      steps++;
     }
     if (next <= now) {
       skipped += Math.floor((now - next) / dtMs) + 1;
       next = now + dtMs;
     }
     timer = setTimeout(loop, Math.max(0, next - performance.now()));
-  };
+  }
   timer = setTimeout(loop, dtMs);
   return {
     port: (http.address() as { port: number }).port,
     close: async () => {
+      if (stopping) return;
+      stopping = true;
       clearTimeout(timer);
       clearInterval(heartbeat);
-      for (const ws of peers.keys()) ws.terminate();
-      await Promise.all([
-        new Promise<void>(done => wss.close(() => done())),
-        new Promise<void>(done => http.close(() => done()))
-      ]);
+      try { guests.checkpoint(); }
+      finally {
+        for (const ws of peers.keys()) ws.terminate();
+        await Promise.all([
+          new Promise<void>(done => wss.close(() => done())),
+          new Promise<void>(done => http.close(() => done()))
+        ]);
+        store.close();
+      }
     }
   };
 }

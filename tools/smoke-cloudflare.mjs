@@ -10,9 +10,12 @@ const browserPath = process.env.DRAGON_BROWSER ?? [
 ].find(existsSync);
 const health = await fetch(origin + '/health');
 assert(health.ok);
-assert.equal((await health.json()).protocol, 2);
+const initial = await health.json();
+const protocol = initial.protocol;
+assert([2, 3, 4, 5, 6].includes(protocol));
 const browser = await chromium.launch({ executablePath: browserPath, headless: true,
-  args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling'] });
+  args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(read) {
   for (let i = 0; i < 160; i++) {
@@ -22,7 +25,7 @@ async function until(read) {
   }
   throw new Error('Timed out: ' + read);
 }
-async function join(name) {
+async function prepare(name) {
   const context = await browser.newContext({ viewport: { width: 850, height: 620 } });
   const page = await context.newPage();
   const snapshots = [];
@@ -31,21 +34,33 @@ async function join(name) {
     if (!socket.url().endsWith('/world')) return;
     socket.on('framereceived', ({ payload }) => {
       const message = JSON.parse(String(payload));
-      if (message.type === 'welcome') id = message.id;
+      if (message.type === 'welcome' && message.version === protocol) id = message.id;
       if (message.type === 'snapshot') snapshots.push(message);
     });
   });
   await page.goto(origin);
   await page.locator('#name').fill(name);
+  return { get id() { return id; }, page, snapshots };
+}
+
+async function hatch(guest) {
+  const { page } = guest;
+  await page.bringToFront();
   await page.getByRole('button', { name: 'Hatch on the island' }).click();
   await page.locator('#hud').waitFor({ state: 'visible' });
-  await until(() => id && snapshots.length);
-  return { id, page, snapshots };
+  await until(() => guest.id && guest.snapshots.length);
 }
 try {
-  const a = await join('Deploy test A');
-  const b = await join('Deploy test B');
+  const a = await prepare('Deploy test A');
+  const b = await prepare('Deploy test B');
+  await hatch(a);
+  await hatch(b);
   assert.notEqual(a.id, b.id);
+  if (initial.bots > 0) {
+    await until(() => a.snapshots.at(-1)?.players >= 2 && b.snapshots.at(-1)?.players >= 2 && a.snapshots.at(-1)?.bots > 0);
+    assert(a.snapshots.at(-1).ranks.some(row => row.ai));
+    assert(a.snapshots.at(-1).players + a.snapshots.at(-1).bots <= initial.capacity);
+  }
   await until(() => a.snapshots.at(-1)?.actors.some(actor => actor.id === b.id)
     && b.snapshots.at(-1)?.actors.some(actor => actor.id === a.id));
   await a.page.bringToFront();

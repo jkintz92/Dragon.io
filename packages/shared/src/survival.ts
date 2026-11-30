@@ -12,19 +12,26 @@ export const SPECIES = {
 export const REGIONS = {
   coast: { name: 'South Coast', description: 'Open meadow, rabbits and nearby freshwater.', x: 1, z: 90, radius: 41 },
   valley: { name: 'Great Valley', description: 'Open grazing land with sheep and cattle.', x: 27, z: -9, radius: 44 },
-  wood: { name: 'Wildwood', description: 'Dense cover, small prey and roaming wolves.', x: -83, z: 34, radius: 43 }
+  wood: { name: 'Wildwood', description: 'Dense cover, small prey and roaming wolves.', x: -83, z: 34, radius: 43 },
+  frostpeak: { name: 'Frostpeak', description: 'Snow ridges, goats and a sheltered grotto.', x: -433, z: -437, radius: 88 },
+  ashlands: { name: 'Ashlands', description: 'Basalt passes and warm updrafts around a volcanic basin.', x: 434, z: -324, radius: 85 },
+  marsh: { name: 'Reedmarsh', description: 'Low wetlands, freshwater channels and prowling drakes.', x: -577, z: 465, radius: 82 }
 } as const;
 export type Region = keyof typeof REGIONS;
-export const REGION_IDS = ['coast', 'valley', 'wood'] as const;
+export const REGION_IDS = ['coast', 'valley', 'wood', 'frostpeak', 'ashlands', 'marsh'] as const;
 export const LAKES = [
   { x: 39, z: 112, radius: 13, level: 13.1, name: 'Coastwater' },
   { x: 49, z: -32, radius: 15, level: 8.9, name: 'Valley Mere' },
-  { x: -91, z: 14, radius: 12, level: 12.7, name: 'Wildwood Tarn' }
+  { x: -91, z: 14, radius: 12, level: 12.7, name: 'Wildwood Tarn' },
+  { x: -522, z: -428, radius: 27, level: 53, name: 'Iceglass Lake' },
+  { x: 399, z: -304, radius: 25, level: 32, name: 'Cinder Spring' },
+  { x: -562, z: 480, radius: 24, level: 8.4, name: 'Reed Basin' },
+  { x: 201, z: -932, radius: 35, level: 24, name: 'Northwind Pool' }
 ] as const;
 
 export const NEEDS = {
   reserve: 100, hungerPerSecond: .26, thirstPerSecond: .43,
-  activityDrain: 1.29, hungerFromNutrition: 3.2, drinkPerSecond: 46, drinkRange: 3.25,
+  activityDrain: 1.29, growthHungerDemand: .17, growthThirstDemand: .10, hungerFromNutrition: 3.2, drinkPerSecond: 46, drinkRange: 3.25,
   starveDamagePerSecond: 5.5, dehydrationDamagePerSecond: 8.5,
   recoveryFractionPerSecond: .016, recoveryMinReserve: 38, recoveryDelaySeconds: 7,
   interactionSpeed: 4.5, feedRange: 4, nutritionPerSecond: 7.5, initialHunger: 100,
@@ -53,7 +60,12 @@ export const WILDLIFE = {
   rabbit: { name: 'Rabbit', health: 17, scale: .27, nutrition: 13, pace: 4.5, sprint: 8.1, notice: 19, respawn: 36 },
   sheep: { name: 'Bighorn sheep', health: 53, scale: .58, nutrition: 31, pace: 2.6, sprint: 6.8, notice: 21, respawn: 58 },
   cattle: { name: 'Wild cattle', health: 113, scale: .91, nutrition: 59, pace: 2.1, sprint: 5.4, notice: 16, respawn: 84 },
-  wolf: { name: 'Grey wolf', health: 64, scale: .56, nutrition: 34, pace: 3.4, sprint: 9.2, notice: 27, respawn: 94 }
+  wolf: { name: 'Grey wolf', health: 64, scale: .56, nutrition: 34, pace: 3.4, sprint: 9.2, notice: 27, respawn: 94 },
+  goat: { name: 'Mountain goat', health: 45, scale: .49, nutrition: 27, pace: 3.6, sprint: 8.5, notice: 21, respawn: 50 },
+  deer: { name: 'Red deer', health: 52, scale: .62, nutrition: 36, pace: 3.9, sprint: 9.7, notice: 24, respawn: 59 },
+  boar: { name: 'Marsh boar', health: 68, scale: .53, nutrition: 39, pace: 3.1, sprint: 7.9, notice: 17, respawn: 58 },
+  drake: { name: 'Reed drake', health: 99, scale: .69, nutrition: 48, pace: 4.5, sprint: 9.4, notice: 25, respawn: 100 },
+  wyvern: { name: 'Cliff wyvern', health: 114, scale: .87, nutrition: 68, pace: 13, sprint: 18, notice: 39, respawn: 120 }
 } as const;
 export type Wildlife = keyof typeof WILDLIFE;
 

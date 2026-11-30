@@ -2,14 +2,22 @@ import * as T from 'three';
 import type { Actor } from '../../../../packages/shared/src/protocol.ts';
 import type { Palette } from '../../../../packages/shared/src/tuning.ts';
 import { COMBAT } from '../../../../packages/shared/src/tuning.ts';
-import { clamp, lerp, randomFrom } from '../../../../packages/shared/src/world.ts';
+import { clamp, heading, lerp, randomFrom } from '../../../../packages/shared/src/world.ts';
 
 export const looks = {
   ember: { body: '#914c37', shadow: '#472923', belly: '#bf9064', wing: '#a96647', eye: '#ffc66a', flame: '#ff9940' },
-  jade: { body: '#5e794c', shadow: '#303b28', belly: '#b9a574', wing: '#a19a55', eye: '#edcb66', flame: '#ffc55f' },
+  jade: { body: '#5e794c', shadow: '#303b28', belly: '#b9a574', wing: '#a19a55', eye: '#edcb66', flame: '#92e875' },
   storm: { body: '#566c8b', shadow: '#282f48', belly: '#9fa8aa', wing: '#6b789e', eye: '#bde9fe', flame: '#83d7ff' },
   ash: { body: '#4b4d53', shadow: '#2a2e36', belly: '#81808c', wing: '#6f6071', eye: '#f3bb6a', flame: '#ffa45b' },
   frost: { body: '#b1c4c9', shadow: '#7a929d', belly: '#dae3e2', wing: '#9cabb6', eye: '#b2e9ff', flame: '#b9e8ff' }
+};
+
+export const anatomy = {
+  ember: { ribs: 1.0, neck: 1.04, jaw: 1.01, hornSweep: 1.03, hornLift: 1.22, span: 1.00, tail: 1.01, crest: 1.1, breath: 0 },
+  ash: { ribs: 1.24, neck: 1.23, jaw: 1.19, hornSweep: 1.35, hornLift: .66, span: .91, tail: .94, crest: 1.4, breath: 1 },
+  jade: { ribs: .86, neck: .82, jaw: .87, hornSweep: 1.31, hornLift: .71, span: .98, tail: 1.13, crest: .76, breath: 2 },
+  storm: { ribs: .90, neck: .93, jaw: .90, hornSweep: 1.44, hornLift: .85, span: 1.17, tail: 1.26, crest: .78, breath: 3 },
+  frost: { ribs: .98, neck: 1.04, jaw: .96, hornSweep: .80, hornLift: 1.34, span: 1.08, tail: 1.05, crest: 1.24, breath: 4 }
 };
 
 const V = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
@@ -163,7 +171,8 @@ function wing(parent: T.Group, side: number, skin: T.Material, membrane: T.Mater
     bone.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
     bone.scale.set(thickness, a.distanceTo(b), thickness);
   };
-  return (open: number, flap: number, time: number) => {
+  return (open: number, flap: number, time: number, span: number, injury: number) => {
+    g.scale.x = span;
     g.rotation.z = side * (lerp(.89, .08, open) + flap);
     const root = V(0, -.25, .44);
     const elbow = V(side * lerp(.36, 1.25, open), lerp(.63, .32, open), lerp(.6, -.15, open));
@@ -186,6 +195,7 @@ function wing(parent: T.Group, side: number, skin: T.Material, membrane: T.Mater
         const t = k / 10, curved = Math.sin(t * Math.PI);
         const vertex = tips[i].clone().lerp(tips[i + 1], t).lerp(wrist, (.18 + i * .024) * curved);
         vertex.y -= curved * (.08 + Math.sin(time * 7 - i) * .07) * open;
+        if (i === 2) vertex.lerp(wrist, injury * .62 * curved);
         return vertex;
       };
       for (let k = 0; k < 10; k++) {
@@ -201,7 +211,7 @@ function wing(parent: T.Group, side: number, skin: T.Material, membrane: T.Mater
   };
 }
 
-function embers(parent: T.Group, tint: string) {
+function embers(parent: T.Group, tint: string, profile: number) {
   const count = 90, random = randomFrom(7107);
   const seeds = Array.from({ length: count }, () => [random(), random(), random(), random()]);
   const geo = new T.BufferGeometry();
@@ -212,7 +222,7 @@ function embers(parent: T.Group, tint: string) {
   geo.setAttribute('size', sizes);
   geo.setAttribute('alpha', opacity);
   const material = new T.ShaderMaterial({
-    uniforms: { tint: { value: new T.Color(tint) } },
+    uniforms: { tint: { value: new T.Color(tint) }, style: { value: profile } },
     transparent: true, depthWrite: false, blending: T.AdditiveBlending,
     vertexShader: `
       attribute float size, alpha; varying float a;
@@ -223,12 +233,17 @@ function embers(parent: T.Group, tint: string) {
       }
     `,
     fragmentShader: `
-      uniform vec3 tint; varying float a;
+      uniform vec3 tint; uniform float style; varying float a;
       void main() {
         float r=length(gl_PointCoord-.5)*2.;
         float core=1.-smoothstep(.0,.56,r);
         float halo=1.-smoothstep(.13,1.,r);
-        gl_FragColor=vec4(mix(tint,vec3(1.,.94,.72),core*.8),(core*.56+halo*.42)*a);
+        vec2 q=gl_PointCoord-.5;
+        float shard=1.-smoothstep(.24,.48,abs(q.x)*.68+abs(q.y)*1.42);
+        float fork=(1.-smoothstep(.027,.11,abs(q.x+sin(q.y*18.)*.13)))*(1.-smoothstep(.32,.50,abs(q.y)));
+        float shape=style==3.?fork:style==4.?shard:style==2.?halo*.62:(core*.67+halo*.43);
+        vec3 bright=style<2.?vec3(1.,.94,.72):vec3(.84,.98,1.);
+        gl_FragColor=vec4(mix(tint,bright,core*(style==2.?.20:.76)),shape*a);
       }
     `
   });
@@ -236,17 +251,17 @@ function embers(parent: T.Group, tint: string) {
   fire.frustumCulled = false;
   parent.add(fire);
   return {
-    update(time: number, length: number, pitch: number) {
+    update(time: number, length: number) {
       fire.visible = length > 0;
       if (!fire.visible) return;
-      fire.rotation.x = pitch;
+      const cloud = profile === 2, electric = profile === 3;
       seeds.forEach(([phase, angle, a, b], i) => {
         const t = (phase + time * (1.5 + a * .42)) % 1;
-        const spread = (.06 + t * 1.75) * b;
+        const spread = (.035 + t * length * COMBAT.breathCone * (electric ? .45 : .90)) * b;
         const azimuth = angle * Math.PI * 2 + t * 3;
-        points.setXYZ(i, Math.cos(azimuth) * spread, Math.sin(azimuth) * spread + t * t * .3,
-          -.08 - t * Math.min(length, COMBAT.breathRange) * .99);
-        sizes.setX(i, .13 + t * (.7 + a * .9));
+        points.setXYZ(i, Math.cos(azimuth) * spread, Math.sin(azimuth) * spread + t * t * (cloud ? .16 : .03),
+          -t * length);
+        sizes.setX(i, .11 + t * (cloud ? 1.05 + a * .9 : electric ? .27 + a * .56 : .57 + a * .85));
         opacity.setX(i, (1 - t) * (.34 + b * .39));
       });
       points.needsUpdate = sizes.needsUpdate = opacity.needsUpdate = true;
@@ -258,7 +273,13 @@ function embers(parent: T.Group, tint: string) {
 export class DragonView {
   readonly root = new T.Group();
   private readonly body = new T.Group();
+  private readonly torsoRig = new T.Group();
+  private readonly horns: T.Group[] = [];
+  private readonly profile;
+  private readonly flameDirection = V(0, 0, -1);
   private readonly head = new T.Group();
+  private readonly gilt = new T.Group();
+  private readonly runes = new T.Group();
   private readonly jaw = new T.Group();
   private readonly tailDecor: T.Mesh[] = [];
   private readonly firePivot = new T.Group();
@@ -276,6 +297,7 @@ export class DragonView {
 
   constructor(readonly palette: Palette, readonly kind: 'dragon' | 'effigy') {
     const look = looks[palette];
+    this.profile = anatomy[palette];
     const decorated = kind === 'dragon';
     const skin = surface(look.body, decorated);
     const dark = surface(look.shadow, decorated);
@@ -284,7 +306,8 @@ export class DragonView {
     const claw = surface(decorated ? '#c9aa78' : '#716958');
     this.root.add(this.body);
     this.body.rotation.order = 'YXZ';
-    const torso = loft(this.body, skin, 16, 16, under);
+    this.body.add(this.torsoRig);
+    const torso = loft(this.torsoRig, skin, 16, 16, under);
     torso([V(0, 1.54, -1.17), V(0, 1.61, -.68), V(0, 1.5, .38), V(0, 1.38, 1.27), V(0, 1.34, 1.6)],
       [.34, .67, .79, .61, .31], [.35, .57, .56, .49, .31]);
     this.neck = loft(this.body, skin, 14, 13, under);
@@ -292,6 +315,14 @@ export class DragonView {
     this.legs = [-1, 1].flatMap(side => [limb(this.body, side, true, skin, claw), limb(this.body, side, false, skin, claw)]);
     this.wings = [-1, 1].map(side => wing(this.body, side, dark, surface(look.wing, false, true), horn));
     this.body.add(this.head);
+    this.head.add(this.gilt, this.runes);
+    this.gilt.visible = this.runes.visible = false;
+    for (const side of [-1, 1]) {
+      mesh(this.gilt, ball, surface('#d8af5f'), V(side * .45, .46, .47), V(.10, .13, .15));
+      mesh(this.gilt, ball, surface('#b78d48'), V(side * .51, .58, .65), V(.088, .106, .13));
+      const mark = mesh(this.runes, ball, surface('#83c0be'), V(side * .17, .243, -.30), V(.023, .018, .19));
+      mark.rotation.y = side * .3;
+    }
     const skull = loft(this.head, skin, 12, 14, under);
     skull([V(0, .015, .36), V(0, .08, .15), V(0, .045, -.29), V(0, -.015, -.65)],
       [.27, .416, .307, .225], [.27, .31, .193, .133]);
@@ -305,9 +336,17 @@ export class DragonView {
       mesh(this.head, ball, surface('#201912'), V(.444 * side, .121, -.129), V(.017, .041, .014));
       mesh(this.head, ball, skin, V(.34 * side, .185, -.05), V(.137, .063, .232)).rotation.x = -.16;
       mesh(this.head, ball, dark, V(.175 * side, .057, -.568), V(.052, .027, .065));
-      const h = loft(this.head, horn, 9, 10);
+      const hornRig = new T.Group();
+      this.head.add(hornRig);
+      this.horns.push(hornRig);
+      const h = loft(hornRig, horn, 9, 10);
       h([V(.273 * side, .213, .17), V(.41 * side, .38, .37), V(.51 * side, .57, .67),
         V(.46 * side, .78, .86)], [.122, .13, .077, .007], [.12, .112, .069, .007]);
+      if (palette === 'frost' || palette === 'ash' || palette === 'ember') for (let i = 0; i < (palette === 'frost' ? 3 : 2); i++) {
+        const ridge = mesh(hornRig, fang, surface(palette === 'frost' ? '#bcced7' : '#71614d'),
+          V(side * (.28 + i * .06), .34 + i * .03, .38 + i * .21), V(.095, .37 - i * .053, .10));
+        ridge.rotation.set(.44 + i * .34, 0, side * -.38);
+      }
       const cheek = mesh(this.head, spine, skin, V(.37 * side, -.08, .228), V(.145, .42, .145));
       cheek.rotation.set(.77, 0, -.63 * side);
       for (let k = 0; k < 3; k++) {
@@ -322,8 +361,8 @@ export class DragonView {
       m.rotation.x = .42;
     }
     for (let i = 0; i < 7; i++) this.tailDecor.push(mesh(this.body, spine, dark, V(0, 0, 0), V(.1, .25, .17)));
-    this.body.add(this.firePivot);
-    this.fire = embers(this.firePivot, look.flame);
+    this.root.add(this.firePivot);
+    this.fire = embers(this.firePivot, look.flame, this.profile.breath);
     this.rune = kind === 'effigy'
       ? new T.Mesh(new T.RingGeometry(1.8, 1.85, 40), new T.MeshBasicMaterial({ color: 0xc69d5f,
           side: T.DoubleSide, transparent: true, opacity: .58 })) : null;
@@ -337,60 +376,87 @@ export class DragonView {
   }
 
   update(a: Actor, dt: number, time: number, footHeight?: (x: number, z: number) => number) {
+    this.gilt.visible = a.cosmetic === 'gilt';
+    this.runes.visible = a.cosmetic === 'runes';
     if (this.kind === 'effigy' && this.lastEffigy?.x === a.x && this.lastEffigy.y === a.y
       && this.lastEffigy.z === a.z && this.lastEffigy.scale === a.scale && this.lastEffigy.yaw === a.yaw
       && this.lastEffigy.hit === a.hit && this.lastEffigy.alive === a.alive && Math.abs(this.open - .21) < .002) return;
     if (this.kind === 'effigy') this.lastEffigy = a;
     const ease = 1 - Math.exp(-dt * 8);
-    const flying = a.mode !== 'ground', effigy = this.kind === 'effigy';
+    const age = clamp(Math.log(a.scale) / 1.45, 0, 1);
+    const shape = this.profile;
+    const adultJaw = 1.03 - age * .18;
+    this.torsoRig.scale.set(shape.ribs * (1 + age * .11), 1 + age * .043, 1 + age * .06);
+    this.head.scale.set(shape.jaw * adultJaw, adultJaw, 1);
+    for (const horn of this.horns) horn.scale.set(1 + age * .12, (.62 + age * .65) * shape.hornLift,
+      (.72 + age * .53) * shape.hornSweep);
+    const action = a.bite > 0 ? Math.sin(a.bite * Math.PI) : 0;
+    const buffet = a.strike === 'buffet' ? action : 0;
+    const swim = a.mode === 'swim';
+    const low = swim ? 1.48 : a.resting ? .69 : a.crouched ? .48 : 0;
+    const flying = a.mode !== 'ground' && !swim, effigy = this.kind === 'effigy';
     const speed = Math.hypot(a.vx, a.vz);
     this.gait += dt * speed * 2.7 / Math.sqrt(a.scale);
     this.loosen = lerp(this.loosen, flying ? 1 : 0, ease);
-    this.open = lerp(this.open, flying ? 1 : effigy ? .21 : .075, ease);
+    this.open = lerp(this.open, flying ? 1 : effigy ? .21 : .075 + buffet * .82, ease);
     this.wingPhase += dt * (a.mode === 'flight' ? 8.5 : 3.2);
     this.root.position.set(a.x, a.y, a.z);
     this.root.rotation.y = -a.yaw;
     this.root.scale.setScalar(a.scale);
     this.body.position.y = (effigy ? 0 : Math.sin(time * 3.7) * .023 + Math.sin(this.gait * 2) * .045 * clamp(speed / 5, 0, 1))
-      - (a.alive ? 0 : .56);
+      - (a.alive ? 0 : .56) - low;
     this.body.rotation.set(a.pitch * .77, 0, a.alive ? a.bank * .78 : 1.16, 'YXZ');
-    const reach = a.bite > 0 ? Math.sin(a.bite * Math.PI) * .37 : a.breath ? .12 : 0;
-    const dipping = a.feeding ? .99 : 0;
+    const reach = a.strike === 'tail' || a.strike === 'buffet' ? 0 : action * (a.strike === 'dive' ? .58 : .37);
+    const dipping = a.drinking ? 1.22 : a.feeding ? .99 : a.resting ? .56 : 0;
     const headY = 2.47 - dipping + (effigy ? 0 : Math.sin(time * 2.4) * .043) + a.pitch * .15;
     this.head.position.set(0, headY, -1.88 - reach);
     this.head.rotation.x = a.breath ? clamp(a.breathPitch - a.pitch * .77, -.58, .58) * .56
       : -.08 + this.loosen * .11 - dipping * .55;
-    this.jaw.rotation.x = a.breath ? -.29 : a.feeding ? -.14 - Math.sin(time * 12) * .09 : -reach * 1.23;
+    this.jaw.rotation.x = a.breath ? -.29 : (a.feeding || a.drinking) ? -.14 - Math.sin(time * 12) * .09 : a.carrying ? -.15 : -reach * 1.23;
     this.neck([V(0, 1.65, -.7), V(0, 1.93, -1.07), V(0, headY - .15, -1.53),
-      this.head.position.clone().add(V(0, 0, .2))], [.45, .39, .285, .269], [.44, .405, .325, .243]);
+      this.head.position.clone().add(V(0, 0, .2))], [.45, .39, .285, .269].map(n => n * shape.neck * (1 + age * .13)), [.44, .405, .325, .243].map(n => n * shape.neck));
     const wave = (s: number) => effigy ? Math.sin(s * .5) * .22
-      : Math.sin(time * 3.5 - s * .86) * s * .105 + a.bank * s * .42;
+      : Math.sin(time * 3.5 - s * .86) * s * .105 + a.bank * s * .42
+        + (a.strike === 'tail' ? Math.sin(a.bite * 5.5) * s * .47 : 0);
     const tailPath = [V(0, 1.36, .98), V(wave(.7), 1.26, 1.8),
       V(wave(2), .94 + this.loosen * .42, 2.87), V(wave(3.1), .64 + this.loosen * .72, 3.98),
       V(wave(4.2), .61 + this.loosen * .86, 4.95), V(wave(5), .77 + this.loosen * .84, 5.98)];
+    tailPath.forEach(p => { p.z = .98 + (p.z - .98) * shape.tail * (1 + age * .14); });
     this.tail(tailPath, [.44, .33, .234, .151, .087, .012], [.42, .3, .21, .127, .077, .012]);
     const curve = new T.CatmullRomCurve3(tailPath);
     this.tailDecor.forEach((plate, i) => {
       plate.position.copy(curve.getPoint((i + .8) / 8.6));
       plate.position.y += .34 - i * .046;
-      plate.scale.set(.12 - i * .013, .27 - i * .032, .205 - i * .02);
+      plate.scale.set(.12 - i * .013, (.27 - i * .032) * (.64 + age * .76) * shape.crest, .205 - i * .02);
       plate.rotation.x = .52;
     });
     this.legs.forEach((animate, i) => {
-      const amplitude = flying ? 0 : clamp(speed / 5, 0, 1);
+      const amplitude = flying || a.resting ? 0 : clamp(speed / (swim ? 2.6 : 5), 0, 1);
       const phase = this.gait + (i === 0 || i === 3 ? 0 : Math.PI) + (i % 2 ? .46 : 0);
       const stride = Math.cos(phase) * .56 * amplitude;
       const lift = Math.max(0, Math.sin(phase)) * .32 * amplitude;
       const x = (i < 2 ? -.75 : .75) * a.scale, z = ((i % 2 ? 1.05 : -.82) + stride) * a.scale;
-      const offset = !flying && footHeight ? clamp((footHeight(a.x + x * Math.cos(a.yaw) - z * Math.sin(a.yaw),
+      const offset = !flying && !swim && footHeight ? clamp((footHeight(a.x + x * Math.cos(a.yaw) - z * Math.sin(a.yaw),
         a.z + z * Math.cos(a.yaw) + x * Math.sin(a.yaw)) - a.y) / a.scale, -.37, .43) : 0;
       animate(stride, lift, this.loosen, offset);
     });
     const flightFlap = a.mode === 'flight' ? .44 : a.mode === 'landing' ? .13 : .055;
-    this.wings.forEach((animate, i) => animate(this.open,
-      Math.sin(this.wingPhase + i * .12) * this.loosen * flightFlap - a.bank * (i ? -.24 : .24), time));
-    this.firePivot.position.copy(this.head.position).add(V(0, -.077, -.64));
-    this.fire.update(time, a.breath ? a.breathLength / a.scale : 0, a.breathPitch - a.pitch * .77);
+    this.wings.forEach((animate, i) => {
+      const hurt = (i ? a.injuries?.right : a.injuries?.left) ?? 0;
+      animate(this.open * (1 - hurt * .50),
+        Math.sin(this.wingPhase + i * .12) * this.loosen * flightFlap * (1 - hurt)
+          - a.bank * (i ? -.24 : .24) + hurt * .32 + buffet * .24,
+        time, shape.span * (.92 + age * .16), hurt);
+    });
+    if (a.breath) {
+      const facing = a.breathDirection ?? heading(a.yaw, a.breathPitch);
+      const mouth = a.breathOrigin ?? { x: a.x, y: a.y + 2.42 * a.scale, z: a.z - 2.24 * a.scale };
+      this.root.updateWorldMatrix(true, false);
+      this.firePivot.position.copy(this.root.worldToLocal(V(mouth.x, mouth.y, mouth.z)));
+      const localRay = V(facing.x, facing.y, facing.z).applyAxisAngle(up, a.yaw).normalize();
+      this.firePivot.quaternion.setFromUnitVectors(this.flameDirection, localRay);
+    }
+    this.fire.update(time, a.breath ? a.breathLength / a.scale : 0);
     if (this.rune) this.rune.material.opacity = a.hit > 0 ? .55 + a.hit * .45 : a.alive ? .48 : .14;
     // Pose plus a light flash makes authoritative contact visible on any palette.
     this.body.position.y += a.hit * .075;

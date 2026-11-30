@@ -1,8 +1,8 @@
-export const VERSION = 2;
+export const VERSION = 6;
 export const WORLD_SEED = 62719;
 export const ISLAND = {
-  radius: 260, oceanLimit: 342, ceiling: 128, sea: 0,
-  shoreFloor: 0.45, cell: 4, extent: 368, spawnX: 1, spawnZ: 90
+  radius: 1390, oceanLimit: 1560, ceiling: 288, sea: 0,
+  shoreFloor: 0.45, cell: 4, extent: 1664, spawnX: 1, spawnZ: 90
 } as const;
 
 export const NETWORK = {
@@ -25,9 +25,14 @@ export const MOTION = {
 
 export const COMBAT = {
   healthMax: 100, breathMax: 100, breathRange: 24, breathCone: 0.185,
-  breathDrain: 30, breathRecovery: 22, breathRestart: 14, breathDps: 33,
-  meleeRange: 4.5, meleeCone: 0.78, meleeWindup: 0.23,
+  breathDrain: 30, breathRecovery: 22, breathRestart: 14, breathDps: 33, dragonBreathDamage: .82,
+  meleeRange: 6.3, meleeCone: 0.78, meleeWindup: 0.23,
   meleeCooldown: 0.76, meleeDamage: 26, meleeCost: 8,
+  tail: { range: 5.8, cone: .92, windup: .36, cooldown: 1.35, damage: 19, cost: 13 },
+  buffet: { range: 4.8, cone: 1.02, windup: .31, cooldown: 1.5, damage: 8, cost: 15 },
+  dive: { range: 6.8, cone: .37, windup: .26, cooldown: 1.25, damage: 31, cost: 15 },
+  diveFallSpeed: 5.2, diveSpeed: 18, impactSpeed: 20, terrainImpactSpeed: 15, impactCooldown: 1.8,
+  impactMaxHealth: .12, wingRecovery: .036, wingLimit: .68, bleedSeconds: 3.5, burnSeconds: 2.3,
   dummyHealth: 130, dummyReset: 4
 } as const;
 

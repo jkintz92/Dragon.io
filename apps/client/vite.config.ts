@@ -6,7 +6,8 @@ export default defineConfig({
     host: '127.0.0.1', port: 5173, strictPort: true,
     proxy: {
       '/world': { target: server, ws: true },
-      '/health': { target: server }
+      '/health': { target: server },
+      '/guest': { target: server }
     }
   }
 });

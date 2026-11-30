@@ -14,6 +14,11 @@
         <div class="eyebrow"><span class="crest" aria-hidden="true">◆</span> THE WILD ISLAND</div>
         <h1 id="title">Dragon<br>Survival</h1>
         <p class="description">Hunt the island’s wildlife, find freshwater, and grow from hatchling to elder.</p>
+        <section id="returning" hidden>
+          <p id="saved-dragon"></p>
+          <button type="button" class="primary" id="continue-dragon">Continue dragon <span aria-hidden="true">↗</span></button>
+          <button type="button" class="secondary" id="abandon-dragon" hidden>Abandon saved dragon</button>
+        </section>
         <form id="join">
           <label for="name">Dragon name</label>
           <input id="name" name="name" maxlength="24" placeholder="Leave blank for a guest name" autocomplete="off">
@@ -32,8 +37,17 @@
           <select id="region" name="region"></select>
           <p id="region-detail" class="option-detail"></p>
           <button class="primary" id="join-button" type="submit">Hatch on the island <span aria-hidden="true">↗</span></button>
-          <p id="notice" role="status"></p>
         </form>
+        <p id="notice" role="status"></p>
+        <details id="records">
+          <summary>Guest records and appearance</summary>
+          <dl id="record-values"></dl>
+          <p id="achievements" class="option-detail"></p>
+          <label for="cosmetic">Appearance <select id="cosmetic"><option value="natural">Natural</option>
+            <option value="gilt">Gilded horns</option><option value="runes">Runed crest</option></select></label>
+          <button type="button" class="secondary" id="last-recap" hidden>Last life recap</button>
+          <p class="option-detail">This browser holds your guest key. Clearing its site data ends access to your saves.</p>
+        </details>
       </div>
       <aside class="region-preview" aria-label="Hatch region map"><canvas id="region-map" width="156" height="142" aria-label="Terrain and broad hatch locations"></canvas><span id="region-map-caption"></span></aside>
       <footer>LOCAL MULTIPLAYER <i></i> PLAYABLE PROTOTYPE</footer>
@@ -44,22 +58,51 @@
         <p id="recap-cause" class="description"></p>
         <dl id="recap-stats"></dl>
         <button class="primary" id="rehatch">Hatch again <span aria-hidden="true">↗</span></button>
+        <button class="secondary" id="spectate" hidden>View last location</button>
         <button class="secondary" id="change">Change species or region</button>
+      </div>
+    </section>
+    <section id="lookout-controls" hidden>
+      <button id="leave-lookout" class="primary">Return to recap</button>
+      <button id="lookout-hatch" class="secondary">Hatch again</button>
+    </section>
+    <section id="map-panel" class="veil" aria-labelledby="map-title" hidden>
+      <div class="panel island-map">
+        <h2 id="map-title">Wild Island</h2>
+        <canvas id="travel-map" width="480" height="420" aria-label="Terrain map with freshwater and your position"></canvas>
+        <div class="map-controls">
+          <button id="map-zoom-out" class="secondary" aria-label="Zoom out">−</button>
+          <button id="map-zoom-in" class="secondary" aria-label="Zoom in">+</button>
+          <button id="map-center" class="secondary">Center on dragon</button>
+          <button id="close-map" class="primary">Return to flight</button>
+        </div>
       </div>
     </section>
     <section id="hud" aria-label="Dragon status" hidden>
       <div class="hud-top">
         <div class="heading"><span class="crest" aria-hidden="true">◆</span><div><strong>Wild Island</strong><span id="mode">Grounded</span></div></div>
         <div id="leaderboard" class="leaderboard"><strong>Island rank</strong><ol id="ranking"></ol><span id="personal-rank"></span></div>
-        <div class="presence"><span></span> <span id="players">1 dragon online</span></div>
+        <div class="presence"><i id="weather-indicator" role="img">☀</i><span></span> <span id="players">1 dragon online</span></div>
       </div>
-      <div id="interaction" hidden><kbd>E</kbd> <span id="interaction-text"></span></div>
+      <div id="interaction" hidden><i aria-hidden="true"></i><kbd data-key="interact">E</kbd> <span id="interaction-text"></span></div>
       <div id="spawn-notice" role="status" hidden></div>
-      <div id="reticle" aria-hidden="true">+</div>
+      <div id="creature-bars" aria-label="Nearby creature health"></div>
+      <div id="breath-marker" class="attack-marker" aria-hidden="true"></div>
+      <div id="bite-marker" class="attack-marker" aria-hidden="true"></div>
+      <div id="impact" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
+      <div id="scent-wheel" aria-label="Approximate scent directions" hidden></div>
+      <div id="field-signals" aria-live="polite" hidden></div>
+      <div id="logout-hud" hidden aria-label="Safe logout countdown"><progress id="logout-meter" max="15" value="0"></progress></div>
       <div id="edge" role="status" hidden>Open ocean ahead · Turn back toward the island</div>
       <div class="hud-bottom">
         <div class="vitals">
           <div><label for="health">Health</label><progress id="health" max="100" value="100"></progress></div>
+          <div id="injury-cues" hidden aria-label="Injuries">
+            <i id="injury-wing" role="img" aria-label="Injured wing" title="Injured wing">◒</i>
+            <i id="injury-burn" role="img" aria-label="Burn" title="Burn">▲</i>
+            <i id="injury-bleed" role="img" aria-label="Bleeding" title="Bleeding">◆</i>
+            <i id="injury-frost" role="img" aria-label="Chilled" title="Chilled">❄</i>
+          </div>
           <strong id="growth-stage">Hatchling</strong>
           <div><label for="growth">Growth</label><progress id="growth" max="1" value="0"></progress></div>
           <div><label for="hunger">Food</label><progress id="hunger" max="100" value="100"></progress></div>
@@ -67,7 +110,7 @@
           <div><label for="stamina">Stamina</label><progress id="stamina" max="100" value="100"></progress></div>
           <div><label for="breath">Breath</label><progress id="breath" max="100" value="100"></progress></div>
         </div>
-        <div class="hints"><span><kbd>WASD</kbd> Move</span><span><kbd>F</kbd> <b id="flight-hint">Take off</b></span><span><kbd>C</kbd> Glide</span><span><kbd>Space</kbd> Breath</span><span><kbd>RMB</kbd> Bite</span><span><kbd>E</kbd> Feed / drink</span><span><kbd>Tab</kbd> Rank</span><span><kbd>Esc</kbd> Menu</span></div>
+        <div class="hints"><span><kbd>WASD</kbd> Move</span><span><kbd data-key="flight">F</kbd> <b id="flight-hint">Take off</b></span><span><kbd data-key="glide">C</kbd> Glide</span><span><kbd data-key="breath">Space</kbd> Breath</span><span><kbd data-key="melee">V</kbd> Bite</span><span><kbd data-key="interact">E</kbd> Feed / drink</span><span><kbd data-key="rest">X</kbd> Rest</span><span><kbd data-key="scent">Q</kbd> Scent</span><span><kbd data-key="carry">G</kbd> Carry</span><span><kbd data-key="map">M</kbd> Map</span><span><kbd>Tab</kbd> Rank</span><span><kbd>Esc</kbd> Menu</span></div>
       </div>
     </section>
     <section id="pause" class="veil" aria-labelledby="pause-title" hidden>
@@ -77,8 +120,9 @@
         <div class="instructions">
           <p><kbd>WASD</kbd> or arrows to move, steer and brake. Hold <kbd>Shift</kbd> to sprint or boost.</p>
           <p><kbd>F</kbd> takes off or assists landing. Hold <kbd>C</kbd> to glide. Aim with the mouse and zoom with the wheel.</p>
-          <p>Hold <kbd>Space</kbd> or left click to breathe fire. Right click or <kbd>V</kbd> bites.</p>
-          <p>Hold <kbd>E</kbd> near remains to feed or by a freshwater bank to drink. Hold <kbd>Tab</kbd> for the whole leaderboard.</p>
+          <p>Hold <kbd>Space</kbd> or left click for breath (amber diamond). Right click or <kbd>V</kbd> bites (blue circle). Green means a target is in reach. Bite during a fast dive for a dive strike. <kbd>Z</kbd> swings the tail behind you and <kbd>B</kbd> buffets smaller targets.</p>
+          <p><kbd>C</kbd> crouches on land. <kbd>X</kbd> rests, <kbd>Q</kbd> catches a scent, <kbd>R</kbd> roars, and <kbd>G</kbd> picks up or drops small prey.</p>
+          <p>Hold <kbd>E</kbd> near remains to feed or at a blue water ring to drink. You can drink while swimming. Hold <kbd>Tab</kbd> for the whole leaderboard.</p>
           <p>If mouse lock is unavailable, hold the middle mouse button and drag to aim.</p>
         </div>
         <div class="settings">
@@ -86,9 +130,21 @@
           <label for="fov">Field of view <input id="fov" type="range" min="50" max="85"></label>
           <label for="invert">Invert mouse Y <input id="invert" type="checkbox"></label>
           <label for="shadows">Shadows <input id="shadows" type="checkbox"></label>
+          <label for="volume">Master volume <input id="volume" type="range" min="0" max="1" step=".05"></label>
+          <label for="effects">Effects volume <input id="effects" type="range" min="0" max="1" step=".05"></label>
+          <label for="damage-numbers">Damage numbers <input id="damage-numbers" type="checkbox"></label>
           <label for="resolution">Render resolution <select id="resolution"><option value="auto">Automatic</option><option value="native">Native</option><option value="reduced">Reduced</option></select></label>
         </div>
+        <details id="key-settings">
+          <summary>Rebind controls</summary>
+          <div id="key-list"></div>
+          <p id="key-status" role="status"></p>
+          <button type="button" class="secondary" id="reset-keys">Reset bindings</button>
+        </details>
+        <p id="logout-status" role="status" class="option-detail"></p>
         <button class="primary" id="resume">Resume flight <span aria-hidden="true">↗</span></button>
+        <button type="button" class="secondary" id="open-map">Island map</button>
+        <button type="button" class="secondary" id="safe-logout">Safe logout</button>
       </div>
     </section>
     <div id="hit" aria-hidden="true"></div>

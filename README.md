@@ -1,6 +1,6 @@
 # Dragon Survival
 
-A local, third-person multiplayer 3D survival game for desktop browsers. Choose a species and hatch region, hunt living wildlife, share or contest finite carcasses, find freshwater, and grow from a 12 kg hatchling into an elder dragon. Every life starts fresh. Mass determines island rank.
+A local, third-person multiplayer 3D survival game for desktop browsers. Choose a species and hatch region, hunt living wildlife, share or contest finite carcasses, find water, and grow from a 12 kg hatchling into an elder dragon. Every life starts fresh. Mass determines island rank. Unoccupied local dragon slots are filled by autonomous AI dragons.
 
 ## Play locally
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open [the local island](http://127.0.0.1:5173). Select one of five species and hatch in South Coast, Great Valley, or Wildwood. Open the same URL in a second browser window and hatch another dragon to try multiplayer. The local authority runs on port 8787. Its [health endpoint](http://127.0.0.1:8787/health) reports protocol version, ticks, players, wildlife and carcass counts.
+Open [the local island](http://127.0.0.1:5173). Select one of five species and hatch in South Coast, Great Valley, Wildwood, Frostpeak, Ashlands, or Reedmarsh. Open the same URL in a second browser window and hatch another dragon to try multiplayer. The local authority runs on port 8787. Its [health endpoint](http://127.0.0.1:8787/health) reports protocol version, ticks, players, wildlife, remaining nutrition, and habitat replenishment.
 
 For a local compiled build:
 
@@ -20,11 +20,11 @@ npm run build
 npm start
 ```
 
-Open [the compiled game](http://127.0.0.1:8787). The authority binds to IPv4 loopback. `DRAGON_PORT` changes the server port. `DRAGON_CAPACITY` accepts 1–100, with 50 as the default ceiling.
+Open [the compiled game](http://127.0.0.1:8787). The authority binds to IPv4 loopback. `DRAGON_PORT` changes the server port. `DRAGON_CAPACITY` accepts 1–100, with 50 as the default ceiling. Set `DRAGON_BOTS=0` and use a separate `DRAGON_DB` path for a human-only practice island.
 
 ### First hunt
 
-Start in South Coast and look for rabbits in and around the meadow. Aim down toward small prey, hold breath from a distance, or bite up close. Approach the remains and hold **E** when you see the feeding prompt. A kill leaves food. Each bite from the carcass grants nutrition even when your food reserve is full. Seek a freshwater bank before the Water bar empties and hold **E** when the drinking prompt appears. Wolves pursue small dragons, and injured cattle can charge.
+Start in South Coast and look for rabbits in and around the meadow. Aim down toward small prey, hold breath from a distance, or bite up close. Approach the remains and hold **E** when you see the feeding prompt. A kill leaves food. Each bite from the carcass grants nutrition even when your food reserve is full. Hold **E** at the blue ripple to drink from a lake, river, or the ocean. You can also drink while swimming. Wolves pursue small dragons, and injured cattle can charge.
 
 | Input | Action |
 | --- | --- |
@@ -32,14 +32,33 @@ Start in South Coast and look for rabbits in and around the meadow. Aim down tow
 | Mouse and wheel | Aim, steer, and adjust chase camera distance |
 | Shift | Sprint or boost |
 | F | Take off or toggle assisted landing |
-| Hold C | Glide |
+| Hold C | Crouch on the ground or glide in the air |
 | Space or left mouse | Sustained breath |
-| Right mouse or V | Bite |
-| Hold E | Feed from remains or drink at a freshwater bank |
+| Right mouse or V | Bite, or strike during a fast dive |
+| Z | Tail strike to the rear |
+| B | Wing buffet, with a shove against smaller targets |
+| Hold E | Feed from remains or forage, or drink from reachable water |
+| G | Pick up or drop a small carcass |
+| X | Rest while stationary and grounded |
+| Q | Pulse scent for a short-lived direction to nearby prey, carcasses or freshwater |
+| R | Roar audibly to nearby creatures and players |
 | Hold Tab | Show the full mass leaderboard |
-| Escape | Release the pointer and open flight settings |
+| M | Open the terrain map. Scroll or use its buttons to zoom, and drag or use arrow keys to pan |
+| Escape | Release the pointer and open flight settings or safe logout |
 
-If pointer lock is unavailable, hold middle mouse and drag to aim. The settings include sensitivity, field of view, inversion, shadows and render resolution. The island keeps running while the menu is open. The ringed basalt effigies on South Coast remain available for combat practice.
+The amber breath guides and blue bite arc show reach. A smaller marker on a creature shows the predicted contact point. A solid impact flash and an amber chip on the creature’s health bar show confirmed damage. The full rail represents maximum health. Damage numbers are optional in Flight controls and group repeated breath hits into a single readout. The bite ring fills during recovery. If pointer lock is unavailable, hold middle mouse and drag to aim. The settings include key rebinding, sensitivity, field of view, inversion, shadows, resolution, and master and effects volume. The island keeps running while the menu is open. The ringed basalt effigies on South Coast remain available for combat practice.
+
+### Explore the island
+
+Look for rising air streams and glide through them to climb and recover stamina. Walking or landing in deep water starts swimming. Head for a gentle bank or take off with F if you have enough stamina. Carrying prey slows you and occupies your mouth. Resting restores health faster with enough food and water, especially at natural nests. Crouch in dense brush or take a low rock passage to break line of sight.
+
+The map shows permanent terrain and landmarks, freshwater, and your own position. Footprints and audible roars are local cues. The weather and 35-minute day follow the island clock. Give the glowing cinder vents a wide berth.
+
+## Save and continue
+
+Use **Safe logout** from the pause menu. Land, stop moving, and wait for 15 seconds. Combat blocks saving for 25 seconds. A disconnected dragon stays in the world for at least 30 seconds and can still be attacked. Choose **Reconnect to your dragon** to take control of the same life, or **Continue dragon** after the server has safely saved it.
+
+The local server uses `data/island.sqlite` by default. Set `DRAGON_DB` to a separate path for experiments or restored backups. Guest identity is tied to an HttpOnly cookie in this browser. Clearing site data or switching browser profiles creates a new guest. See [save and recovery details](docs/PERSISTENCE.md).
 
 ## Verify locally
 
@@ -49,6 +68,8 @@ npm test
 npm run build
 npm run test:browser
 node tools/calibrate-growth.ts valley
+node tools/calibrate-traversal.ts
+node tools/calibrate-combat.ts
 ```
 
 The browser suite uses an installed Chromium browser and isolated guest profiles. Override detection with `DRAGON_BROWSER`, or force SwiftShader with `DRAGON_SOFTWARE_RENDERER=1`. It starts temporary loopback servers and captures screenshots in `artifacts/`. The offline calibration advances the same authority with ordinary ground movement, aiming, attacks, feeding and drinking inputs. See [test results](docs/TEST_PLAN.md), [balancing](docs/BALANCING.md), and [performance](docs/PERFORMANCE.md).
@@ -63,7 +84,7 @@ The browser suite uses an installed Chromium browser and isolated guest profiles
 
 ## Cloudflare deployment
 
-The Git-linked Worker is [dragon-io](https://dragon-io.james-kintzing.workers.dev). Its root Wrangler configuration builds the workspace, serves the Vite assets, and routes `/world` and `/health` to one SQLite-backed Durable Object. This class is eligible for Workers Free. The Cloudflare arena admits eight simultaneous dragons, ticks while sockets are connected, and drops idle connections after 60 seconds. Guest lives and world state remain in memory and reset if the object restarts.
+The currently published [dragon-io Worker](https://dragon-io.james-kintzing.workers.dev) runs the Milestone 2 deployment. The local Wrangler configuration in this workspace builds the newer prototype, serves the Vite assets and routes `/world`, `/health`, and `/guest` to an eight-slot SQLite-backed Durable Object. It uses the same guest/save logic as the local Node server.
 
 Run local Cloudflare emulation and a two-browser smoke test in separate shells:
 
