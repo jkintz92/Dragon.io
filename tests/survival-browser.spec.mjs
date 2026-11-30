@@ -211,10 +211,12 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   await focus(a);
   await walk(a, { x: 6, z: 93 }, 3);
   await walk(a, { x: 17, z: 103 }, 2.7);
+  await walk(a, { x: 20, z: 107 }, 1.2);
   const bMotion = b.last().own.motion;
   const aMotion = a.last().own.motion, scale = a.last().own.scale;
   await aim(a, bMotion, Math.atan2(bMotion.y + b.last().own.scale * 1.25 - aMotion.y - scale * 2.42,
     Math.max(2, distance(aMotion, bMotion) - scale * 2.24)));
+  await until(() => a.last().own.fight.breath.targetId === b.id, 'closer dragon is in breath reach');
   const deadlineAttack = Date.now() + 14000;
   await a.page.keyboard.down('Space');
   try {
