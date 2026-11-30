@@ -5,7 +5,7 @@ import type { Region, Stage, Wildlife } from './survival.ts';
 import type { SkyState } from './environment.ts';
 import type { Point } from './world.ts';
 
-export const ACTION = { sprint: 1, flight: 2, glide: 4, breath: 8, melee: 16, interact: 32, rest: 64, scent: 128, roar: 256, carry: 512, tail: 1024, buffet: 2048 } as const;
+export const ACTION = { sprint: 1, flight: 2, glide: 4, breath: 8, melee: 16, interact: 32, evade: 64, scent: 128, roar: 256, carry: 512, tail: 1024, buffet: 2048 } as const;
 export const ALL_ACTIONS = 4095;
 export type Mode = 'ground' | 'flight' | 'glide' | 'landing' | 'swim';
 
@@ -21,6 +21,7 @@ export interface Motion extends Point {
   vx: number; vy: number; vz: number;
   yaw: number; pitch: number; bank: number;
   mode: Mode; stamina: number; flightHeld: boolean; crouched?: boolean;
+  evadeUntil?: number; evadeReadyAt?: number; evadeYaw?: number;
 }
 export const COSMETICS = ['natural', 'gilt', 'runes'] as const;
 export type Strike = 'bite' | 'tail' | 'dive' | 'buffet';
@@ -43,6 +44,8 @@ export interface Actor extends Omit<Motion, 'stamina' | 'flightHeld'> {
   strike?: Strike;
   carrying?: boolean;
   breath: boolean;
+  breathCharging?: boolean;
+  evading?: boolean;
   breathLength: number;
   breathPitch: number;
   breathOrigin?: Point;
@@ -64,7 +67,10 @@ export interface Recap {
 export interface AttackGuide {
   origin: Point; end: Point; direction: Point; edge: Point[]; range: number; reach: number; target: Point | null; targetId?: string;
 }
+export interface ThreatCue { bearing: number; state: 'aim' | 'fire' }
 export interface FightReadout {
+  threat?: ThreatCue;
+  evade: { active: boolean; ready: boolean; recharge: number };
   breath: AttackGuide; bite: AttackGuide; biteReady: boolean; biteState: 'ready' | 'windup' | 'snap' | 'recovery'; biteRecovery: number;
   strike: Strike; breathReady: boolean; hits: CombatHit[];
   damageDone: { breath: number; bite: number };

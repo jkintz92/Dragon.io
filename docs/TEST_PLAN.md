@@ -73,3 +73,14 @@ The linked Workers Free build succeeded on GitHub commit `bb16f6a`. On the publi
 ## Compact dragons and feeding
 
 The automated suite checks old checkpoint conversion, standing-height–based plant flattening and regrowth, and the exact consumption rate at the edge of a large carcass. The Chromium multiplayer test checks that a freshly hunted carcass is replicated, the feeding meter drops from full, and two dragons can share a single finite food budget.
+
+## Combat escape and telegraph results
+
+- Local simulation checks cover movement and stamina for sprint, flight boost, and directional dodge. They also cover collision during a dash, reduced direct breath damage before leaving the cone, cooldown and held-input behavior, tail interruption before breath resolves on its impact tick, and threat cues blocked by rock cover.
+- The local Chromium suites used separate browser profiles. One verified that a sideways dodge and its cooldown reached both clients. Another verified that a player facing away from an attacker received an amber warning while still at full health and showed the red chevron during damage. Captured the startup, attack, and hit feedback on the live WebGL canvas.
+
+## Minimap, controls, and spawn spacing
+
+- The two-client browser test checks the minimap redraw during movement, palette colors and mass in the rank, left-mouse breath, Space takeoff and landing, and a replicated Left Ctrl dodge.
+- The continuity test loads the old default keys alongside a custom binding, checks the new defaults, then saves and restores a remapped flight key.
+- The spawn test fills a 50-slot arena with stationary hatchlings and checks every pair against the 36 m minimum. Crowded hatch regions use a wider search after the normal sites are checked.

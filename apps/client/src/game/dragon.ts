@@ -212,6 +212,81 @@ function wing(parent: T.Group, side: number, skin: T.Material, membrane: T.Mater
   };
 }
 
+
+function breathPlume(parent: T.Group, tint: string, profile: number) {
+  const shape = new T.CylinderGeometry(1, 1, 1, 18, 16, true).translate(0, -.5, 0).rotateX(Math.PI / 2);
+  const color = new T.Color(tint);
+  const heat = new T.Color(profile < 2 ? '#fff1b3' : profile === 2 ? '#dfffaa' : '#dcf4ff');
+  const uniforms = {
+    flameColor: { value: color }, heat: { value: heat }, clock: { value: 0 }, reach: { value: 0 },
+    edge: { value: new T.Color(profile < 2 ? '#eb4b18' : tint) },
+    spread: { value: COMBAT.breathCone }, style: { value: profile }
+  };
+  const material = new T.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true,
+    vertexShader: `
+      uniform float clock, reach, spread, style;
+      varying vec2 flow;
+      varying vec3 radial, viewRay;
+      void main() {
+        float t = 1. - uv.y;
+        float taper = 1. - smoothstep(.78, 1.08, t);
+        float wave = sin(t * 25. - clock * 22. + uv.x * 12.566);
+        float pulse = 1. + wave * .17 + sin(t * 43. - clock * 37. + uv.x * 18.85) * .10;
+        float width = style == 3. ? .39 : style == 4. ? .67 : .74;
+        float radius = (.057 + reach * spread * t * width) * taper * pulse;
+        vec2 curl = vec2(sin(t * 11. - clock * 10.), cos(t * 16. - clock * 12.)) * radius * t * .31;
+        vec3 point = vec3(position.xy * radius + curl, -t * reach);
+        vec4 view = modelViewMatrix * vec4(point, 1.);
+        flow = vec2(uv.x, t);
+        radial = normalize(normalMatrix * vec3(position.xy, 0.));
+        viewRay = -view.xyz;
+        gl_Position = projectionMatrix * view;
+      }
+    `,
+    fragmentShader: `
+      uniform float clock, style;
+      uniform vec3 flameColor, heat, edge;
+      varying vec2 flow;
+      varying vec3 radial, viewRay;
+      void main() {
+        float t = flow.y;
+        float ribbon = sin(t * 37. - clock * 29. + sin(flow.x * 18.85 + t * 9.) * 1.6);
+        float seams = sin(flow.x * 37.70 - t * 18. + clock * 13.);
+        float breakup = smoothstep(-.64, .7, ribbon * .7 + seams * .36);
+        float body = abs(dot(normalize(radial), normalize(viewRay)));
+        float fade = (1. - smoothstep(.69, 1., t)) * smoothstep(0., .045, t);
+        float bright = (1. - t * .71) * (.24 + breakup * .64) * (.22 + body * .78);
+        float alpha = fade * (.11 + breakup * .77) * (.16 + body * .84);
+        if (style == 2.) alpha *= .58;
+        vec3 color = mix(edge, flameColor, .35 + breakup * .65);
+        gl_FragColor = vec4(mix(color, heat, bright), alpha);
+        #include <colorspace_fragment>
+      }
+    `
+  });
+  const plume = new T.Mesh(shape, material);
+  plume.frustumCulled = false;
+  const chargeMaterial = new T.MeshBasicMaterial({
+    color: heat, transparent: true, depthWrite: false, blending: T.AdditiveBlending
+  });
+  const charge = new T.Mesh(ball, chargeMaterial);
+  charge.position.z = -.09;
+  parent.add(plume, charge);
+  return {
+    update(time: number, length: number, winding: boolean) {
+      plume.visible = length > .035;
+      charge.visible = winding || plume.visible;
+      if (!charge.visible) return;
+      uniforms.clock.value = time;
+      uniforms.reach.value = length;
+      chargeMaterial.opacity = winding ? .52 + Math.sin(time * 45) * .16 : .84;
+      charge.scale.setScalar(winding ? .22 + Math.sin(time * 41) * .045 : .16);
+    },
+    dispose() { material.dispose(); chargeMaterial.dispose(); }
+  };
+}
+
 function embers(parent: T.Group, tint: string, profile: number) {
   const count = 90, random = randomFrom(7107);
   const seeds = Array.from({ length: count }, () => [random(), random(), random(), random()]);
@@ -229,7 +304,8 @@ function embers(parent: T.Group, tint: string, profile: number) {
       attribute float size, alpha; varying float a;
       void main() {
         vec4 v=modelViewMatrix*vec4(position,1.); a=alpha;
-        gl_PointSize=clamp(size*680./max(1.,-v.z),2.,104.);
+        float scale=length(modelViewMatrix[0].xyz);
+        gl_PointSize=clamp(size*scale*680./max(1.,-v.z),2.,84.);
         gl_Position=projectionMatrix*v;
       }
     `,
@@ -242,17 +318,20 @@ function embers(parent: T.Group, tint: string, profile: number) {
         vec2 q=gl_PointCoord-.5;
         float shard=1.-smoothstep(.24,.48,abs(q.x)*.68+abs(q.y)*1.42);
         float fork=(1.-smoothstep(.027,.11,abs(q.x+sin(q.y*18.)*.13)))*(1.-smoothstep(.32,.50,abs(q.y)));
-        float shape=style==3.?fork:style==4.?shard:style==2.?halo*.62:(core*.67+halo*.43);
+        float flame=1.-smoothstep(.14,.52,length(vec2(q.x*1.4+q.y*q.y*1.5,q.y*.95)));
+        float shape=style==3.?fork:style==4.?shard:style==2.?halo*.62:(flame*.85+halo*.35);
         vec3 bright=style<2.?vec3(1.,.94,.72):vec3(.84,.98,1.);
         gl_FragColor=vec4(mix(tint,bright,core*(style==2.?.20:.76)),shape*a);
       }
     `
   });
+  const plume = breathPlume(parent, tint, profile);
   const fire = new T.Points(geo, material);
   fire.frustumCulled = false;
   parent.add(fire);
   return {
-    update(time: number, length: number) {
+    update(time: number, length: number, winding: boolean) {
+      plume.update(time, length, winding);
       fire.visible = length > 0;
       if (!fire.visible) return;
       const cloud = profile === 2, electric = profile === 3;
@@ -262,12 +341,12 @@ function embers(parent: T.Group, tint: string, profile: number) {
         const azimuth = angle * Math.PI * 2 + t * 3;
         points.setXYZ(i, Math.cos(azimuth) * spread, Math.sin(azimuth) * spread + t * t * (cloud ? .16 : .03),
           -t * length);
-        sizes.setX(i, .11 + t * (cloud ? 1.05 + a * .9 : electric ? .27 + a * .56 : .57 + a * .85));
+        sizes.setX(i, .11 + t * (cloud ? 1.05 + a * .9 : electric ? .27 + a * .56 : .82 + a * 1.16));
         opacity.setX(i, (1 - t) * (.34 + b * .39));
       });
       points.needsUpdate = sizes.needsUpdate = opacity.needsUpdate = true;
     },
-    dispose() { geo.dispose(); material.dispose(); }
+    dispose() { geo.dispose(); material.dispose(); plume.dispose(); }
   };
 }
 
@@ -394,12 +473,12 @@ export class DragonView {
     const action = a.bite > 0 ? Math.sin(a.bite * Math.PI) : 0;
     const buffet = a.strike === 'buffet' ? action : 0;
     const swim = a.mode === 'swim';
-    const low = swim ? 1.48 : a.resting ? .69 : a.crouched ? .48 : 0;
+    const low = swim ? 1.48 : a.resting ? .69 : a.crouched ? .48 : a.evading && a.mode === 'ground' ? .30 : 0;
     const flying = a.mode !== 'ground' && !swim, effigy = this.kind === 'effigy';
     const speed = Math.hypot(a.vx, a.vz);
     this.gait += dt * speed * 2.7 / Math.sqrt(a.scale);
     this.loosen = lerp(this.loosen, flying ? 1 : 0, ease);
-    this.open = lerp(this.open, flying ? 1 : effigy ? .21 : .075 + buffet * .82, ease);
+    this.open = lerp(this.open, flying ? a.evading ? .59 : 1 : effigy ? .21 : .075 + buffet * .82, ease);
     this.wingPhase += dt * (a.mode === 'flight' ? 8.5 : 3.2);
     this.root.position.set(a.x, a.y, a.z);
     this.root.rotation.y = -a.yaw;
@@ -411,9 +490,9 @@ export class DragonView {
     const dipping = a.drinking ? 1.22 : a.feeding ? .99 : a.resting ? .56 : 0;
     const headY = 2.47 - dipping + (effigy ? 0 : Math.sin(time * 2.4) * .043) + a.pitch * .15;
     this.head.position.set(0, headY, -1.88 - reach);
-    this.head.rotation.x = a.breath ? clamp(a.breathPitch - a.pitch * .77, -.58, .58) * .56
+    this.head.rotation.x = a.breath || a.breathCharging ? clamp(a.breathPitch - a.pitch * .77, -.58, .58) * .56
       : -.08 + this.loosen * .11 - dipping * .55;
-    this.jaw.rotation.x = a.breath ? -.29 : (a.feeding || a.drinking) ? -.14 - Math.sin(time * 12) * .09 : a.carrying ? -.15 : -reach * 1.23;
+    this.jaw.rotation.x = a.breath ? -.29 : a.breathCharging ? -.18 : (a.feeding || a.drinking) ? -.14 - Math.sin(time * 12) * .09 : a.carrying ? -.15 : -reach * 1.23;
     this.neck([V(0, 1.65, -.7), V(0, 1.93, -1.07), V(0, headY - .15, -1.53),
       this.head.position.clone().add(V(0, 0, .2))], [.45, .39, .285, .269].map(n => n * shape.neck * (1 + age * .13)), [.44, .405, .325, .243].map(n => n * shape.neck));
     const wave = (s: number) => effigy ? Math.sin(s * .5) * .22
@@ -449,7 +528,7 @@ export class DragonView {
           - a.bank * (i ? -.24 : .24) + hurt * .32 + buffet * .24,
         time, shape.span * (.92 + age * .16), hurt);
     });
-    if (a.breath) {
+    if (a.breath || a.breathCharging) {
       const facing = a.breathDirection ?? heading(a.yaw, a.breathPitch);
       const mouth = a.breathOrigin ?? { x: a.x, y: a.y + 2.42 * a.scale, z: a.z - 2.24 * a.scale };
       this.root.updateWorldMatrix(true, false);
@@ -457,7 +536,7 @@ export class DragonView {
       const localRay = V(facing.x, facing.y, facing.z).applyAxisAngle(up, a.yaw).normalize();
       this.firePivot.quaternion.setFromUnitVectors(this.flameDirection, localRay);
     }
-    this.fire.update(time, a.breath ? a.breathLength / a.scale : 0);
+    this.fire.update(time, a.breath ? a.breathLength / a.scale : 0, Boolean(a.breathCharging));
     if (this.rune) this.rune.material.opacity = a.hit > 0 ? .55 + a.hit * .45 : a.alive ? .48 : .14;
     // Pose plus a light flash makes authoritative contact visible on any palette.
     this.body.position.y += a.hit * .075;

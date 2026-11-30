@@ -36,7 +36,7 @@ export const NEEDS = {
   recoveryFractionPerSecond: .016, recoveryMinReserve: 38, recoveryDelaySeconds: 7,
   interactionSpeed: 4.5, nutritionPerSecond: 11.25, initialHunger: 100,
   initialHydration: 100, carcassSeconds: 105, dragonNutritionFraction: .34,
-  spawnClearance: 16, spawnCombatClearance: 34, spawnCombatSeconds: 6
+  spawnClearance: 16, spawnPlayerSeparation: 36, spawnBotSeparation: 18, spawnCombatClearance: 48, spawnCombatSeconds: 6, spawnSearchExpansion: 1.5
 } as const;
 
 export const GROWTH = { hatchKg: 12, hatchScale: .39, nutritionK: 52, exponent: .83 } as const;

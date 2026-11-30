@@ -1,14 +1,14 @@
 import { ACTION, neutral } from '../../../../packages/shared/src/protocol.ts';
-import type { Actor, Attack, CombatHit, Cosmetic, Food, Input, Motion, Own, Rank, Recap, ScentBlip, Strike } from '../../../../packages/shared/src/protocol.ts';
-import { COMBAT as C, MOTION, NETWORK, PALETTES, WORLD_SEED } from '../../../../packages/shared/src/tuning.ts';
+import type { Actor, Attack, CombatHit, Cosmetic, Food, Input, Motion, Own, Rank, Recap, ScentBlip, Strike, ThreatCue } from '../../../../packages/shared/src/protocol.ts';
+import { COMBAT as C, EVASION, MOTION, NETWORK, PALETTES, WORLD_SEED } from '../../../../packages/shared/src/tuning.ts';
 import type { Palette } from '../../../../packages/shared/src/tuning.ts';
 import { growth, GROWTH, NEEDS, REGION_IDS, REGIONS, SPECIES, WILDLIFE } from '../../../../packages/shared/src/survival.ts';
 import type { Region, Wildlife } from '../../../../packages/shared/src/survival.ts';
-import { move, onGround, STEP } from '../../../../packages/shared/src/movement.ts';
+import { evadeReady, evading, move, onGround, STEP } from '../../../../packages/shared/src/movement.ts';
 import { ENV, LAVA, TERRAIN_REVISION, skyAt } from '../../../../packages/shared/src/environment.ts';
 import { angleDelta, blocked, clamp, dryLand, heading, hiddenAt, lineClear, randomFrom, terrainHeight, waterLevel } from '../../../../packages/shared/src/world.ts';
 import { foodContact } from './feeding.ts';
-import { aimGuide, attackRay, clearReach, contacts, diveReady, strikeTuning } from './combat.ts';
+import { aimGuide, attackRay, breathRange,  clearReach, contacts, diveReady, strikeTuning } from './combat.ts';
 import type { HitZone } from './combat.ts';
 import { freshInjuries, injuryDisplay, severity, wound } from './injuries.ts';
 import type { InjuryState } from './injuries.ts';
@@ -43,9 +43,12 @@ interface Entity {
   impactAt?: number;
 }
 
-const utility = ACTION.rest | ACTION.carry | ACTION.roar | ACTION.scent;
+const utility = ACTION.evade | ACTION.carry | ACTION.roar | ACTION.scent;
 export interface Life extends Entity {
   utilityQueued?: number;
+  breathCharge?: number;
+  breathLockUntil?: number;
+  idleSince?: number;
   strike?: Strike;
   strikeYaw?: number;
   strikePitch?: number;
@@ -126,6 +129,7 @@ export class Arena {
   private readonly random = randomFrom(WORLD_SEED ^ 587);
   private nextBot = 0;
   private nextHit = 0;
+  private readonly threats = new Map<string, { origin: Point; state: ThreatCue['state']; distance: number }>();
   private readonly recentHits = new Map<string, CombatHit[]>();
   private wildlifeBirths = 0;
   private wildlifeDeaths = 0;
@@ -217,6 +221,9 @@ export class Arena {
       life.ack = 0;
       life.flightQueued = false;
       life.utilityQueued = 0;
+      life.breathCharge = 0;
+      life.rest = false;
+      life.idleSince = undefined;
       life.strikeQueued = 0;
       if (changedTerrain) {
         life.carried = undefined;
@@ -284,7 +291,8 @@ export class Arena {
     const bodyScale = growth(saved?.life.nutrition ?? 0).scale;
     const replacement = this.players.size >= this.capacity ? this.replaceable() : undefined;
     if (this.players.size >= this.capacity && !replacement) return false;
-    for (const region of [requested, ...REGION_IDS.filter(r => r !== requested)]) {
+    const regions = [requested, ...REGION_IDS.filter(r => r !== requested)];
+    for (const [region, wider] of [...regions.map(r => [r, false] as const), ...regions.map(r => [r, true] as const)]) {
       const site = REGIONS[region];
       const safe = (x: number, z: number) => {
         const y = terrainHeight(x, z);
@@ -294,16 +302,17 @@ export class Arena {
             const hostile = this.time - player.combatAt < NEEDS.spawnCombatSeconds || player.breath
               || Boolean(player.input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet));
             const closest = hostile ? NEEDS.spawnCombatClearance * Math.max(1, player.scale * .65)
-              : Math.max(5.1, player.scale * 4, bodyScale * 2.8);
-            return d(player) >= closest || (!hostile && player.motion.y - y > 19 && d(player) > 4);
+              : Math.max(player.brain ? NEEDS.spawnBotSeparation : NEEDS.spawnPlayerSeparation, player.scale * 4, bodyScale * 2.8);
+            const overflight = player.motion.mode !== 'ground' && player.motion.mode !== 'swim' && player.motion.y - y > 19;
+            return d(player) >= closest || (!hostile && overflight && d(player) > 4);
           })
           && [...this.animals.values()].every(animal => d(animal) > (['wolf', 'drake', 'wyvern'].includes(animal.kind) ? NEEDS.spawnClearance : 3))
           && this.effigies.every(effigy => d(effigy) > 4);
       };
       const prior = saved?.life.motion;
-      const spawn = prior && region === requested ? nearbyGround(prior.x, prior.z, bodyScale, 44, safe)
-        ?? nearbyGround(site.x, site.z, bodyScale, site.radius, safe)
-        : nearbyGround(site.x, site.z, bodyScale, site.radius, safe);
+      const nearSave = prior && region === requested && !wider ? nearbyGround(prior.x, prior.z, bodyScale, 44, safe) : undefined;
+      const radius = site.radius * (wider ? NEEDS.spawnSearchExpansion : 1);
+      const spawn = nearSave ?? nearbyGround(site.x, site.z, bodyScale, radius, safe);
       if (!spawn) continue;
       const motion = onGround(spawn.x, spawn.z, saved?.life.motion.yaw ?? 0);
       const life = saved?.life ?? this.life(id, name, palette, motion);
@@ -318,12 +327,16 @@ export class Arena {
         if (life.injuries?.shock) life.injuries.shock += pause;
         if (life.strikeUnlockedAt !== undefined) life.strikeUnlockedAt += pause;
         if (life.impactAt !== undefined) life.impactAt += pause;
+        if (life.breathLockUntil !== undefined) life.breathLockUntil += pause;
         life.biteAt += pause;
         life.motion = { ...motion, stamina: life.motion.stamina };
         life.input = neutral(motion.yaw);
         life.ack = 0;
         life.seenAt = this.tick;
         life.strikeAt = -1;
+        life.rest = false;
+        life.idleSince = undefined;
+        life.breathCharge = 0;
         life.flightQueued = false;
       }
       if (replacement) {
@@ -359,6 +372,7 @@ export class Arena {
       if (!lingering) {
         victim.combatAt = this.time;
         victim.rest = false;
+        victim.idleSince = undefined;
       }
       if (attack) wound(victim.injuries ??= freshInjuries(), zone, attack, applied, victim.healthMax, this.time, source);
       if (applied > 3 || victim.health <= 0) this.drop(victim);
@@ -385,11 +399,15 @@ export class Arena {
     }
   }
 
-  private attacks(player: Life, input: Input, actors: Entity[]) {
-    if (player.carried || player.rest || player.motion.mode === 'swim') {
+  private canAttack(player: Life) {
+    return !player.carried && player.motion.mode !== 'swim' && !evading(player.motion, this.tick);
+  }
+
+  private breathing(player: Life, input: Input, actors: Entity[]) {
+    if (!this.canAttack(player)) {
       player.breath = false;
+      player.breathCharge = 0;
       player.breathLength = 0;
-      player.strikeAt = -1;
       player.breathEnergy = Math.min(C.breathMax, player.breathEnergy + C.breathRecovery * STEP);
       return;
     }
@@ -398,25 +416,50 @@ export class Arena {
     const power = Math.pow(growth(player.nutrition).ratio, .27);
     const breathCost = C.breathDrain * STEP * traits.cost;
     if (player.overheated && player.breathEnergy >= C.breathRestart) player.overheated = false;
-    player.breath = Boolean(input.buttons & ACTION.breath) && !player.overheated && player.breathEnergy >= breathCost;
+    const wantsBreath = Boolean(input.buttons & ACTION.breath) && !player.overheated
+      && player.breathEnergy >= breathCost && this.time >= (player.breathLockUntil ?? 0);
+    const charged = (player.breathCharge ?? 0) >= C.breathWindup;
+    player.breath = wantsBreath && charged;
+    player.breathCharge = wantsBreath ? Math.min(C.breathWindup, (player.breathCharge ?? 0) + 1) : 0;
     player.breathLength = 0;
-    if (player.breath) {
+    if (wantsBreath) {
       const ray = attackRay(player, input, false, gone);
       player.breathPitch = ray.pitch;
       player.breathOrigin = ray.origin;
       player.breathDirection = ray.direction;
-      const range = C.breathRange * C.breathSizeFactor * player.scale * traits.range;
-      player.breathLength = clearReach(ray, range, gone);
-      if (ray.clear) this.ecosystem.scorch(ray.origin, ray.direction, Math.min(range, player.breathLength + 2), this.time, 19 * power * STEP);
-      player.breathEnergy -= breathCost;
-      if (player.breathEnergy < breathCost) player.overheated = true;
+      const range = breathRange(player.scale, player.palette);
+      if (player.breath) {
+        player.breathLength = clearReach(ray, range, gone);
+        if (ray.clear) this.ecosystem.scorch(ray.origin, ray.direction, Math.min(range, player.breathLength + 2), this.time, 19 * power * STEP);
+        player.breathEnergy -= breathCost;
+        if (player.breathEnergy < breathCost) player.overheated = true;
+      }
       for (const hit of contacts(player, actors, 'breath', ray, range, gone)) {
-        const defense = hit.target.kind === 'dragon' ? C.dragonBreathDamage : 1;
+        const victim = this.players.get(hit.target.id);
+        if (victim && !victim.brain) {
+          const state = player.breath ? 'fire' : 'aim';
+          const prior = this.threats.get(victim.id);
+          if (!prior || (state === 'fire' && prior.state === 'aim') || (prior.state === state && hit.distance < prior.distance)) {
+            this.threats.set(victim.id, { origin: ray.origin, state, distance: hit.distance });
+          }
+        }
+        if (!player.breath) continue;
+        const defense = victim ? C.dragonBreathDamage * (evading(victim.motion, this.tick) ? EVASION.breathDamage : 1) : 1;
         this.damage(hit.target, C.breathDps * STEP * power * traits.fire * defense, player, 'breath', hit.point, hit.zone);
       }
     } else {
       player.breathEnergy = Math.min(C.breathMax, player.breathEnergy + C.breathRecovery * STEP);
     }
+  }
+
+  private strikes(player: Life, input: Input, actors: Entity[]) {
+    if (!this.canAttack(player)) {
+      player.strikeAt = -1;
+      return;
+    }
+    const gone = this.ecosystem.gone;
+    const traits = SPECIES[player.palette];
+    const power = Math.pow(growth(player.nutrition).ratio, .27);
     const kind = input.buttons & ACTION.tail ? 'tail' : input.buttons & ACTION.buffet ? 'buffet'
       : input.buttons & ACTION.melee ? diveReady(player.motion) ? 'dive' : 'bite' : null;
     if (kind && this.time >= (player.strikeUnlockedAt ?? player.biteAt + C.meleeCooldown)) {
@@ -442,6 +485,13 @@ export class Arena {
       const damage = tuning.damage * power * traits.bite * momentum;
       const amount = hit.target.kind === 'dragon' ? Math.min(hit.target.healthMax * .68, damage) : damage;
       this.damage(hit.target, amount, player, strike, hit.point, hit.zone);
+      const pursuer = strike === 'tail' ? this.players.get(hit.target.id) : undefined;
+      if (pursuer && (pursuer.breath || pursuer.breathCharge || pursuer.input.buttons & ACTION.breath)) {
+        pursuer.breath = false;
+        pursuer.breathCharge = 0;
+        pursuer.breathLength = 0;
+        pursuer.breathLockUntil = this.time + C.breathInterruptSeconds;
+      }
       if (strike === 'buffet' && hit.target.kind !== 'effigy' && hit.target.scale < player.scale * .94) {
         const push = clamp((player.scale / hit.target.scale - .94) * 7, 0, 9);
         const direction = Math.atan2(hit.target.motion.x - player.motion.x, player.motion.z - hit.target.motion.z);
@@ -491,12 +541,11 @@ export class Arena {
     const pressed = player.utilityQueued ?? 0, p = player.motion;
     player.utilityQueued = 0;
     const moves = Math.abs(input.forward) + Math.abs(input.side) > .05;
-    const action = Boolean(input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet | ACTION.interact | ACTION.flight));
-    if (moves || action || p.mode !== 'ground') player.rest = false;
-    if (pressed & ACTION.rest && !moves && !action && p.mode === 'ground'
-      && Math.hypot(p.vx, p.vz) < .65 && this.time - player.combatAt >= NEEDS.recoveryDelaySeconds && !player.carried) {
-      player.rest = !player.rest;
-    }
+    const action = Boolean(input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet | ACTION.interact | ACTION.flight | ACTION.evade));
+    const idle = p.mode === 'ground' && !moves && !action && !player.carried && !evading(p, this.tick)
+      && Math.hypot(p.vx, p.vz) < .65 && this.time - player.combatAt >= NEEDS.recoveryDelaySeconds;
+    player.idleSince = idle ? player.idleSince ?? this.tick : undefined;
+    player.rest = this.tick - (player.idleSince ?? this.tick) >= ENV.autoRestTicks;
     if (pressed & ACTION.carry) {
       if (player.carried) this.drop(player);
       else {
@@ -529,7 +578,7 @@ export class Arena {
     const exertion = player.rest ? .67 : moving ? NEEDS.activityDrain : 1;
     player.hunger = Math.max(0, player.hunger - NEEDS.hungerPerSecond * STEP * traits.metabolism * demand * exertion);
     player.hydration = Math.max(0, player.hydration - NEEDS.thirstPerSecond * STEP * traits.metabolism * thirstDemand * exertion);
-    const using = Boolean(input.buttons & ACTION.interact) && !player.breath && !(input.buttons & (ACTION.melee | ACTION.tail | ACTION.buffet));
+    const using = Boolean(input.buttons & ACTION.interact) && !evading(player.motion, this.tick) && !player.breath && !player.breathCharge && !(input.buttons & (ACTION.melee | ACTION.tail | ACTION.buffet));
     const context = using ? this.interaction(player) : null;
     player.feeding = false;
     player.drinking = false;
@@ -670,6 +719,7 @@ export class Arena {
 
   step() {
     this.tick++;
+    this.threats.clear();
     const defeats: { id: string; recap: Recap; lookout: { x: number; y: number; z: number } }[] = [];
     const intents = new Map<Life, Input>();
     const before = new Map<string, Motion>();
@@ -694,6 +744,9 @@ export class Arena {
       player.flightQueued = false;
       if (fresh && player.strikeQueued) input = { ...input, buttons: input.buttons | player.strikeQueued };
       player.strikeQueued = 0;
+      const evade = fresh ? (player.utilityQueued ?? 0) & ACTION.evade : 0;
+      const suppressed = ACTION.evade | (input.buttons & ACTION.sprint ? ACTION.breath : 0);
+      input = { ...input, buttons: (input.buttons & ~suppressed) | evade };
       this.utility(player, input);
       const previous = player.motion;
       const grounded = previous.mode === 'ground';
@@ -739,9 +792,8 @@ export class Arena {
       }
     }
     this.creatureImpacts(before, new LocalIndex(actors, actor => actor.motion));
-    for (const [player, input] of intents) {
-      if (player.health > 0) this.attacks(player, input, actors);
-    }
+    for (const [player, input] of intents) if (player.health > 0) this.strikes(player, input, actors);
+    for (const [player, input] of intents) if (player.health > 0) this.breathing(player, input, actors);
     for (const slot of this.ranges) {
       const animal = this.animals.get(slot.id);
       if (animal && animal.health <= 0) {
@@ -816,7 +868,8 @@ export class Arena {
     const { kg, stage, nextStage, progress } = growth(player.nutrition);
     const context = this.interaction(player);
     const targets = [...this.players.values(), ...this.effigies, ...this.animals.values()];
-    const combatAvailable = !player.rest && !player.carried && player.motion.mode !== 'swim';
+    const evasive = evading(player.motion, this.tick);
+    const combatAvailable = this.canAttack(player);
     const eye = { ...player.motion, y: player.motion.y + player.scale * 1.75 };
     const committed = player.strikeAt >= 0 && this.tick - player.strikeAt <= 2;
     const strike = committed ? player.strike ?? 'bite' : player.input.buttons & ACTION.tail ? 'tail'
@@ -826,12 +879,17 @@ export class Arena {
     const biteReady = combatAvailable && player.motion.stamina >= tuning.cost && biteRecovery === 1;
     const biteState = biteReady ? 'ready' : player.strikeAt > this.tick ? 'windup'
       : this.tick - player.strikeAt < 3 ? 'snap' : 'recovery';
-    const breathReady = combatAvailable && !player.overheated && player.breathEnergy >= C.breathDrain * STEP;
+    const breathReady = combatAvailable && !player.overheated && !(player.input.buttons & ACTION.sprint)
+      && this.time >= (player.breathLockUntil ?? 0) && player.breathEnergy >= C.breathDrain * SPECIES[player.palette].cost * STEP;
     const ray = attackRay(player, player.input, false, this.ecosystem.gone);
-    const range = C.breathRange * C.breathSizeFactor * player.scale * SPECIES[player.palette].range;
+    const range = breathRange(player.scale, player.palette);
     const breath = aimGuide(player, targets, ray, 'breath', combatAvailable ? range : 0, this.ecosystem.gone);
     const bite = aimGuide(player, targets, this.strikeRay(player, player.input, strike, committed),
       strike, combatAvailable ? tuning.range * player.scale : 0, this.ecosystem.gone);
+    const danger = this.threats.get(id);
+    const threat = danger ? { state: danger.state, bearing: Math.atan2(danger.origin.x - player.motion.x, player.motion.z - danger.origin.z) } : undefined;
+    const evade = { active: evasive, ready: evadeReady(player.motion, this.tick, player.scale, Boolean(player.carried), this.ecosystem.gone),
+      recharge: clamp(1 - ((player.motion.evadeReadyAt ?? this.tick) - this.tick) / EVASION.cooldown, 0, 1) };
     const own: Own = { id, motion: player.motion, scale: player.scale, ack: player.ack, health: player.health,
       healthMax: player.healthMax, breathEnergy: player.breathEnergy, hunger: player.hunger, hydration: player.hydration,
       nutrition: player.nutrition, kg, stage, nextStage, progress,
@@ -839,7 +897,7 @@ export class Arena {
       shelter: shelterAt(player.motion, player.scale, this.ecosystem.gone),
       scent: this.time - (player.scentAt ?? -Infinity) < ENV.scentSeconds ? player.senses ?? [] : [],
       injuries: injuryDisplay(player.injuries, this.time), drinking: Boolean(player.drinking), feeding: player.feeding,
-      fight: { breath, bite, strike, breathReady, hits: (this.recentHits.get(id) ?? []).filter(hit => this.tick - hit.tick < 9), lastHit: player.lastHit, damageDone: { ...player.damageDone },
+      fight: { breath, bite, strike, breathReady, evade, threat, hits: (this.recentHits.get(id) ?? []).filter(hit => this.tick - hit.tick < 9), lastHit: player.lastHit, damageDone: { ...player.damageDone },
         biteReady, biteState, biteRecovery },
       interaction: context?.kind === 'feed' ? { kind: 'feed', name: context.name, at: context.at, id: context.food.id,
         amount: context.food.amount, initial: context.food.initial } : context };
@@ -853,6 +911,10 @@ export class Arena {
           && lineClear(eye, body, .06, true, this.ecosystem.gone) ? Math.round(a.health / a.healthMax * 255) / 255 : undefined;
         const activeStrike = life?.strike && this.time - life.biteAt < .58 ? life.strike : undefined;
         return { ...serialize(a, this.time, life?.feeding ?? false), hp, cosmetic: life?.cosmetic,
+          breathCharging: Boolean(!a.breath && life?.breathCharge),
+          evading: life ? evading(life.motion, this.tick) : undefined,
+          breathOrigin: a.breath || life?.breathCharge ? a.breathOrigin : undefined,
+          breathDirection: a.breath || life?.breathCharge ? a.breathDirection : undefined,
           injuries: hp !== undefined && life ? injuryDisplay(life.injuries, this.time) : undefined, strike: activeStrike,
           drinking: Boolean(life?.drinking), resting: Boolean(life?.rest), carrying: Boolean(life?.carried) };
       });

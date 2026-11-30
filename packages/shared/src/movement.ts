@@ -1,6 +1,6 @@
 import { ACTION } from './protocol.ts';
 import type { Input, Motion } from './protocol.ts';
-import { ISLAND, MOTION as M, NETWORK } from './tuning.ts';
+import { COMBAT, EVASION, ISLAND, MOTION as M, NETWORK } from './tuning.ts';
 import type { Palette } from './tuning.ts';
 import { GROWTH, SPECIES } from './survival.ts';
 import { ENV, skyAt, thermalLift, weatherLift } from './environment.ts';
@@ -20,16 +20,26 @@ export function onGround(x: number, z: number, yaw = 0): Motion {
     stamina: M.staminaMax, mode: 'ground', flightHeld: false };
 }
 
+export function evading(s: Motion, tick: number) {
+  return (s.evadeUntil ?? 0) > tick && s.mode !== 'swim';
+}
+
+export function evadeReady(s: Motion, tick: number, scale: number, carried = false, gone?: ReadonlySet<number>) {
+  return !carried && s.mode !== 'swim' && s.stamina >= EVASION.cost && tick >= (s.evadeReadyAt ?? 0)
+    && (!s.crouched || !blocked(s.x, s.y + .06, s.z, M.bodyRadius * scale, 1.35 * scale, false, gone));
+}
+
 function steerGround(s: Motion, input: Input, scale: number, dt: number, traits: typeof SPECIES[Palette], traversal?: Traversal) {
   const magnitude = Math.hypot(input.forward, input.side);
-  const sprint = magnitude > 0 && s.stamina > 5 && Boolean(input.buttons & ACTION.sprint) && !s.crouched && !traversal?.carried;
-  const aim = magnitude > 0 ? input.yaw + Math.atan2(input.side, input.forward) : input.yaw;
-  s.yaw = turn(s.yaw, input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet) ? input.yaw : aim, M.groundTurn * traits.turn * dt / Math.sqrt(scale / GROWTH.hatchScale));
+  const breathing = Boolean(input.buttons & ACTION.breath);
+  const sprint = !breathing && magnitude > 0 && s.stamina > 5 && Boolean(input.buttons & ACTION.sprint) && !s.crouched && !traversal?.carried;
+  const aim = magnitude > 0 ? input.yaw + Math.atan2(input.side, input.forward) : input.buttons & ACTION.tail ? s.yaw : input.yaw;
+  s.yaw = turn(s.yaw, input.buttons & (ACTION.breath | ACTION.melee | ACTION.buffet) ? input.yaw : aim, M.groundTurn * traits.turn * dt / Math.sqrt(scale / GROWTH.hatchScale));
   s.pitch = approach(s.pitch, 0, M.pitchTurn * dt);
   s.bank = approach(s.bank, 0, M.pitchTurn * dt);
-  const speed = (sprint ? M.sprintSpeed : M.walkSpeed) * Math.min(magnitude, 1) * traits.speed * (s.crouched ? .48 : 1) * (traversal?.carried ? ENV.carriedSpeed : 1) * (1 - (traversal?.chill ?? 0));
+  const speed = (sprint ? M.sprintSpeed : M.walkSpeed) * Math.min(magnitude, 1) * traits.speed * (breathing ? COMBAT.breathMoveSpeed : 1) * (s.crouched ? .48 : 1) * (traversal?.carried ? ENV.carriedSpeed : 1) * (1 - (traversal?.chill ?? 0));
   const dir = heading(aim);
-  const change = (speed ? M.groundAcceleration : M.groundBrake) * dt;
+  const change = (sprint ? M.sprintAcceleration : speed ? M.groundAcceleration : M.groundBrake) * dt;
   s.vx = approach(s.vx, dir.x * speed, change);
   s.vz = approach(s.vz, dir.z * speed, change);
   s.stamina = clamp(s.stamina + (sprint ? -M.sprintDrain : M.groundRecovery) * dt, 0, M.staminaMax);
@@ -46,7 +56,8 @@ function steerAir(s: Motion, input: Input, scale: number, dt: number, traits: ty
   const agility = M.airTurn * traits.turn * dt * (1 - wing * .52) / Math.sqrt(size);
   const yawChange = clamp(angleDelta(s.yaw, aiming), -agility, agility);
   s.yaw = turn(s.yaw, aiming, agility);
-  const boost = power && Boolean(input.buttons & ACTION.sprint) && s.stamina > 4;
+  const breathing = Boolean(input.buttons & ACTION.breath);
+  const boost = power && !breathing && Boolean(input.buttons & ACTION.sprint) && s.stamina > 4;
   const pitch = landing ? -0.18 : gliding ? Math.min(0.02, input.pitch) : input.pitch;
   s.pitch = approach(s.pitch, pitch, M.pitchTurn * dt);
   s.bank = approach(s.bank, clamp(-yawChange / dt * 0.36, -0.72, 0.72), 2.8 * dt);
@@ -54,9 +65,9 @@ function steerAir(s: Motion, input: Input, scale: number, dt: number, traits: ty
     : (gliding ? M.glideSpeed : boost ? M.boostSpeed : M.cruise + 7 * Math.max(0, input.forward))
       - 7.5 * Math.max(0, -input.forward) - 15 * Math.min(0, s.pitch);
   const direction = heading(s.yaw);
-  const accel = (input.forward < 0 || landing ? M.airBrake : M.airAcceleration) * dt;
+  const accel = (input.forward < 0 || landing ? M.airBrake : boost ? M.boostAcceleration : M.airAcceleration) * dt;
   const wind = traversal ? skyAt(traversal.tick) : undefined;
-  const load = (traversal?.carried ? ENV.carriedSpeed : 1) * (1 - wing * .32) * (1 - (traversal?.chill ?? 0));
+  const load = (traversal?.carried ? ENV.carriedSpeed : 1) * (1 - wing * .32) * (1 - (traversal?.chill ?? 0)) * (breathing && !landing ? COMBAT.breathMoveSpeed : 1);
   s.vx = approach(s.vx, direction.x * targetSpeed * traits.speed * (1 + .12 * Math.log(size)) * load + (wind?.windX ?? 0), accel);
   s.vz = approach(s.vz, direction.z * targetSpeed * traits.speed * (1 + .12 * Math.log(size)) * load + (wind?.windZ ?? 0), accel);
   const sink = landing ? -M.landingSink : gliding
@@ -86,7 +97,10 @@ function steerSwim(s: Motion, input: Input, dt: number, traversal?: Traversal) {
 function resolve(s: Motion, scale: number, dt: number, traversal?: Traversal) {
   const gone = traversal?.gone;
   const radius = M.bodyRadius * scale;
-  const steps = Math.max(1, Math.ceil(Math.hypot(s.vx, s.vy, s.vz) * dt / M.sweepStep));
+  const speed = Math.hypot(s.vx, s.vy, s.vz);
+  const sweep = evading(s, traversal?.tick ?? 0) || s.mode === 'ground' && speed > M.walkSpeed
+    ? Math.min(M.sweepStep, Math.max(.32, radius)) : M.sweepStep;
+  const steps = Math.max(1, Math.ceil(speed * dt / sweep));
   const step = dt / steps;
   for (let i = 0; i < steps; i++) {
     const ground = s.mode === 'ground', swimming = s.mode === 'swim';
@@ -154,13 +168,39 @@ function resolve(s: Motion, scale: number, dt: number, traversal?: Traversal) {
   }
 }
 
+function steerEvade(s: Motion, dt: number, wing: number) {
+  const ground = s.mode === 'ground';
+  const yaw = s.evadeYaw ?? s.yaw;
+  const direction = heading(yaw);
+  const speed = ground ? EVASION.groundSpeed : EVASION.airSpeed * (1 - wing * .22);
+  const change = (ground ? EVASION.groundAcceleration : EVASION.airAcceleration) * dt;
+  s.vx = approach(s.vx, direction.x * speed, change);
+  s.vz = approach(s.vz, direction.z * speed, change);
+  const turnBy = angleDelta(s.yaw, yaw);
+  if (ground) s.yaw = turn(s.yaw, yaw, 6 * dt);
+  else if (s.mode === 'landing') s.mode = 'flight';
+  s.pitch = approach(s.pitch, ground ? 0 : -.08, 3.2 * dt);
+  s.bank = approach(s.bank, clamp(-turnBy, -.73, .73), 5.4 * dt);
+  s.vy = ground ? 0 : approach(s.vy, -1.8, 8 * dt);
+  s.crouched = false;
+}
+
 export function move(previous: Motion, input: Input, scale: number, dt = STEP, palette: Palette = 'ember', traversal?: Traversal): Motion {
   const s = { ...previous };
+  if (input.buttons & ACTION.sprint) input = { ...input, buttons: input.buttons & ~ACTION.breath };
   const needsClearance = s.crouched && blocked(s.x, s.y + .06, s.z, M.bodyRadius * scale, 1.35 * scale, false, traversal?.gone);
   s.crouched = s.mode === 'ground' && (Boolean(needsClearance)
     || Boolean(input.buttons & ACTION.glide) && !(input.buttons & (ACTION.breath | ACTION.melee | ACTION.tail | ACTION.buffet | ACTION.flight)));
+  const tick = traversal?.tick ?? 0;
+  if (traversal && input.buttons & ACTION.evade && evadeReady(s, tick, scale, traversal.carried, traversal.gone)) {
+    const moving = Math.hypot(input.forward, input.side) > .05;
+    s.evadeYaw = angleDelta(0, input.yaw + (moving ? Math.atan2(input.side, input.forward) : 0));
+    s.evadeUntil = tick + EVASION.duration;
+    s.evadeReadyAt = tick + EVASION.cooldown;
+    s.stamina -= EVASION.cost;
+  }
   const pressed = Boolean(input.buttons & ACTION.flight);
-  if (pressed && !s.flightHeld) {
+  if (pressed && !s.flightHeld && !evading(s, tick)) {
     if ((s.mode === 'ground' || s.mode === 'swim') && s.stamina >= M.takeoffStamina
       && !blocked(s.x, s.y + 0.3, s.z, scale * 1.4, scale * 3.2, false, traversal?.gone)) {
       const dir = heading(input.yaw);
@@ -175,10 +215,12 @@ export function move(previous: Motion, input: Input, scale: number, dt = STEP, p
     }
   }
   s.flightHeld = pressed;
-  if (s.mode === 'ground') steerGround(s, input, scale, dt, SPECIES[palette], traversal);
+  if (evading(s, tick)) steerEvade(s, dt, traversal?.wing ?? 0);
+  else if (s.mode === 'ground') steerGround(s, input, scale, dt, SPECIES[palette], traversal);
   else if (s.mode === 'swim') steerSwim(s, input, dt, traversal);
   else steerAir(s, input, scale, dt, SPECIES[palette], traversal);
   resolve(s, scale, dt, traversal);
+  if (s.mode === 'swim') s.evadeUntil = undefined;
   return s;
 }
 

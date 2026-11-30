@@ -1,3 +1,5 @@
+import { SPECIES } from '../../../../packages/shared/src/survival.ts';
+import type { Palette } from '../../../../packages/shared/src/tuning.ts';
 import { COMBAT as C } from '../../../../packages/shared/src/tuning.ts';
 import { blocked, heading, lineClear, terrainHeight } from '../../../../packages/shared/src/world.ts';
 import type { Point } from '../../../../packages/shared/src/world.ts';
@@ -11,6 +13,8 @@ export function strikeTuning(kind: Strike) {
   return kind === 'bite' ? { range: C.meleeRange, cone: C.meleeCone, windup: C.meleeWindup,
     cooldown: C.meleeCooldown, damage: C.meleeDamage, cost: C.meleeCost } : C[kind];
 }
+
+export const breathRange = (scale: number, palette: Palette) => C.breathRange * C.breathSizeFactor * scale * SPECIES[palette].range;
 
 export function diveReady(s: Motion) {
   return (s.mode === 'flight' || s.mode === 'glide') && s.vy < -C.diveFallSpeed

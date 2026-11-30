@@ -1,5 +1,6 @@
 # Known issues and limits
 
+- Escape timing and warning legibility still need playtesting in crowded fights and between dragons at very different growth stages.
 - The scripted Milestone 6 routes fell short of adulthood. Timing with human players, competitors, different species and a full island still needs playtesting. See [balancing](BALANCING.md).
 - AI dragons use bounded local route probes, sight and roar cues, remembered food and water, and a patrol home. They can still stall at steep banks or crowded feeding sites. Long-duration territory behavior needs playtesting.
 - Wildlife groups use local attraction and obstacle avoidance. Herds can bunch up near difficult terrain, and predators can temporarily deplete prey around individual habitats. Full-night and multihour ecological balance still need playtesting.

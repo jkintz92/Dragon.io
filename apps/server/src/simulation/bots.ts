@@ -205,7 +205,6 @@ export function decide(bot: Bot, creatures: LocalIndex<Creature>, food: LocalInd
     return input;
   }
   if (choice.goal === 'recover') {
-    if (!bot.rest && !(bot.input.buttons & ACTION.rest)) input.buttons |= ACTION.rest;
     return input;
   }
   const meal = choice.goal === 'feed' ? food.nearby(s, 43).find(item => item.id === choice.id) : undefined;

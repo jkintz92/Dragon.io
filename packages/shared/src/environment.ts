@@ -7,7 +7,7 @@ export const ENV = {
   scentsRange: 93, printSeconds: 23, printRadius: 23, maxPrints: 850, printInterval: .75,
   roarSeconds: 3, roarCooldown: 10, roarRadius: 70, maxRoars: 32, vegetationRegrow: 90, scorchFade: 58,
   vegetationHealth: 48, swimSpeed: 5.3, swimDrain: 3.1, carriedSpeed: .72,
-  restRecovery: 2.6, nestRecovery: 3.5, volcanicDamage: 9
+  autoRestTicks: 44, restRecovery: 2.6, nestRecovery: 3.5, volcanicDamage: 9
 } as const;
 
 export const THERMALS = [

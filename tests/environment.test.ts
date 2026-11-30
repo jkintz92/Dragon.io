@@ -104,13 +104,12 @@ test('an active nest speeds up recovery, while cinder vents deal localized autho
   const nest = SHELTERS[0];
   player.motion = onGround(nest.x, nest.z);
   player.health = 45;
-  arena.setInput('guest', { ...neutral(0, 0, 1), buttons: ACTION.rest });
-  arena.step();
+  for (let i = 0; i <= ENV.autoRestTicks; i++) arena.step();
   const snapshot = arena.snapshot('guest')!;
   assert(snapshot.own.resting);
   assert.equal(snapshot.own.shelter, nest.name);
   assert(snapshot.own.health > 45);
-  assert.equal(snapshot.own.fight.bite.range, 0);
+  assert(snapshot.own.fight.bite.range > 0, 'an idle dragon can attack immediately');
   arena.setInput('guest', { ...neutral(.75, .24, 2) });
   arena.step();
   assert(arena.snapshot('guest')?.own.resting, 'the camera can turn while resting');

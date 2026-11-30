@@ -42,6 +42,8 @@ test('the browser restores the same saved dragon and preferences after restart',
   async function observe(profile) {
     const page = await profile.newPage();
     await page.addInitScript(() => localStorage.setItem('dragon-controls-v1', '{"shadows":false,"resolution":"reduced"}'));
+    await page.addInitScript(() => localStorage.setItem('dragon-keymap-v1',
+      JSON.stringify({ flight: 'KeyF', breath: 'Space', evade: 'KeyX', scent: 'KeyJ' })));
     const snapshots = [], events = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
@@ -58,6 +60,9 @@ test('the browser restores the same saved dragon and preferences after restart',
   await first.page.getByRole('button', { name: 'Hatch on the island' }).click();
   const initial = await eventually(() => first.snapshots.at(-1), 'initial life');
   assert.equal(initial.own.kg, 12);
+  for (const [action, label] of [['flight', 'Space'], ['breath', 'LMB'], ['evade', 'Left Ctrl'], ['scent', 'J']]) {
+    assert.equal(await first.page.locator('#hud [data-key="' + action + '"]').textContent(), label);
+  }
   const cookie = (await context.cookies(origin)).find(c => c.name === 'dragon_guest');
   assert(cookie?.httpOnly && cookie.sameSite === 'Strict');
   assert(!await first.page.evaluate(() => document.cookie.includes('dragon_guest')));
@@ -110,7 +115,7 @@ test('the browser restores the same saved dragon and preferences after restart',
   const resumed = await eventually(() => restored.snapshots[0], 'continued life after both restarts');
   assert.equal(resumed.own.id, initial.own.id);
   assert.equal(resumed.own.kg, last.kg);
-  assert.equal(await restored.page.locator('[data-key=flight]').innerText(), 'T');
+  assert.equal(await restored.page.locator('#hud [data-key=flight]').innerText(), 'T');
   await restored.page.bringToFront();
   await restored.page.locator('#hud').waitFor({ state: 'visible' }).catch(async error => {
     throw new Error('Restored HUD hidden. Notice: ' + await restored.page.locator('#notice').textContent()

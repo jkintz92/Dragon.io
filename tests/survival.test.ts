@@ -149,3 +149,19 @@ test('corpse decay and population replacement preserve a finite budget', () => {
   assert.notEqual(world.animals.get(-1)!.id, first.id);
 });
 
+
+test('wider hatch spacing preserves an arena of fifty stationary guests', () => {
+  const arena = new Arena(50);
+  const regions = new Set();
+  for (let i = 0; i < 50; i++) {
+    const id = 'hatch-' + i;
+    const region = arena.join(id, id, 'ember');
+    assert(region, 'no legal hatch site for guest ' + i);
+    regions.add(region);
+    const at = arena.players.get(id)!.motion;
+    for (const [otherId, other] of arena.players) {
+      if (otherId !== id) assert(Math.hypot(at.x - other.motion.x, at.z - other.motion.z) >= NEEDS.spawnPlayerSeparation);
+    }
+  }
+  assert(regions.size > 1, 'a crowded requested region falls back to other safe regions');
+});

@@ -4,10 +4,11 @@ import { Arena } from '../apps/server/src/simulation/arena.ts';
 import { contacts, attackRay, diveReady } from '../apps/server/src/simulation/combat.ts';
 import { freshInjuries, injuryDisplay, wound } from '../apps/server/src/simulation/injuries.ts';
 import { ACTION, neutral } from '../packages/shared/src/protocol.ts';
-import { COMBAT, ISLAND } from '../packages/shared/src/tuning.ts';
+import { COMBAT, EVASION, ISLAND, MOTION } from '../packages/shared/src/tuning.ts';
 import { onGround, move, STEP } from '../packages/shared/src/movement.ts';
 import { SHELTERS } from '../packages/shared/src/environment.ts';
-import { surfaceWater, terrainHeight } from '../packages/shared/src/world.ts';
+import { GROWTH } from '../packages/shared/src/survival.ts';
+import { obstacles, surfaceWater, terrainHeight, terrainSlope } from '../packages/shared/src/world.ts';
 
 test('visible health is normalized, impacts are correlated with applied damage, and cover hides health', () => {
   const arena = new Arena();
@@ -134,4 +135,110 @@ test('a lake, wide river and open ocean hydrate while swimming, with a surface c
     assert.equal(own.interaction?.name, site.name);
     assert(Math.abs(own.interaction.at.y - water.level) < .2);
   }
+});
+
+test('rear breath warns before damage, and a tail hit interrupts it on the impact tick', () => {
+  const arena = new Arena();
+  assert(arena.join('attacker', 'Pursuer', 'ember'));
+  assert(arena.join('defender', 'Defender', 'ember'));
+  const attacker = arena.players.get('attacker')!, defender = arena.players.get('defender')!;
+  attacker.motion = onGround(1, 92.5);
+  defender.motion = onGround(1, 90);
+  const update = (defense = 0, offense: number = ACTION.breath) => {
+    arena.setInput(attacker.id, { ...neutral(0, -.1, arena.tick + 1), buttons: offense });
+    arena.setInput(defender.id, { ...neutral(0, 0, arena.tick + 1), buttons: defense });
+    arena.step();
+    return arena.snapshot(defender.id)!;
+  };
+  assert.equal(update(0, 0).own.fight.threat, undefined);
+  for (let i = 0; i < COMBAT.breathWindup; i++) {
+    const { own, actors } = update();
+    assert.equal(own.fight.threat?.state, 'aim');
+    assert(Math.abs(own.fight.threat!.bearing) > 3, 'warning points behind the defender');
+    assert.equal(own.health, own.healthMax);
+    assert(actors.find(actor => actor.id === attacker.id)?.breathCharging);
+  }
+  assert.equal(update(ACTION.tail).own.fight.threat?.state, 'fire');
+  assert(defender.health < defender.healthMax);
+  while (arena.tick < defender.strikeAt) update();
+  assert.equal(defender.lastHit?.attack, 'tail');
+  assert(attacker.health < attacker.healthMax);
+  assert(!attacker.breath);
+  assert(attacker.breathLockUntil! > arena.time);
+  assert.equal(update().own.fight.threat, undefined);
+  assert(!arena.snapshot(attacker.id)?.own.fight.breathReady);
+
+  const shelter = SHELTERS[0];
+  attacker.motion = onGround(shelter.x - 11, shelter.z, Math.PI / 2);
+  defender.motion = onGround(shelter.x, shelter.z);
+  attacker.breathLockUntil = 0;
+  for (let i = 0; i < COMBAT.breathWindup + 2; i++) {
+    arena.setInput(attacker.id, { ...neutral(Math.PI / 2, 0, arena.tick + 1), buttons: ACTION.breath });
+    arena.step();
+    assert.equal(arena.snapshot(defender.id)?.own.fight.threat, undefined, 'a rock wall blocks the warning');
+  }
+});
+
+test('an authoritative sidestep reduces direct breath damage, then clears the cone and consumes one charge', () => {
+  const arena = new Arena();
+  assert(arena.join('attacker', 'Pursuer', 'ember'));
+  assert(arena.join('defender', 'Defender', 'ember'));
+  const attacker = arena.players.get('attacker')!, defender = arena.players.get('defender')!;
+  attacker.motion = onGround(1, 94.25);
+  defender.motion = onGround(1, 90);
+  const update = (defense = 0) => {
+    arena.setInput(attacker.id, { ...neutral(0, -.1, arena.tick + 1), buttons: ACTION.breath });
+    arena.setInput(defender.id, { ...neutral(0, 0, arena.tick + 1), buttons: defense, side: defense ? 1 : 0 });
+    arena.step();
+    const next = arena.snapshot(attacker.id)!;
+    return next.own.fight.hits.find(hit => hit.tick === next.tick && hit.victim === defender.id)?.amount ?? 0;
+  };
+  let fullHit = 0;
+  for (let i = 0; i <= COMBAT.breathWindup; i++) fullHit = update();
+  assert(fullHit > 0);
+  const reduced = update(ACTION.evade);
+  assert(Math.abs(reduced / fullHit - EVASION.breathDamage) < .001);
+  const readyAt = defender.motion.evadeReadyAt;
+  assert.equal(defender.motion.stamina, MOTION.staminaMax - EVASION.cost);
+  const moving = arena.snapshot(defender.id)!;
+  assert(moving.own.fight.evade.active);
+  assert.equal(moving.own.fight.bite.range, 0);
+  let direct = 0;
+  for (let i = 0; i < EVASION.duration; i++) direct = update(ACTION.evade);
+  assert.equal(direct, 0);
+  assert.equal(arena.snapshot(defender.id)?.own.fight.threat, undefined);
+  assert(defender.motion.x > 5);
+
+  // A client holding the same bit cannot retrigger it after the cooldown.
+  for (let i = 0; i < EVASION.cooldown; i++) {
+    arena.setInput(defender.id, { ...neutral(0, 0, arena.tick + 1), buttons: ACTION.evade });
+    arena.step();
+  }
+  assert.equal(defender.motion.evadeReadyAt, readyAt);
+  assert(arena.snapshot(defender.id)?.own.fight.evade.ready);
+});
+
+test('ground sprint and air boost open distance, and an evade still respects obstacle collision', () => {
+  const start = onGround(1, 90);
+  const air = { ...start, mode: 'flight' as const, y: start.y + 40, vz: -17 };
+  const run = (state: typeof start, buttons: number, ticks: number) => {
+    for (let tick = 1; tick <= ticks; tick++) {
+      state = move(state, { ...neutral(), forward: 1, buttons }, GROWTH.hatchScale, STEP, 'ember', { tick });
+    }
+    return state;
+  };
+  const groundEscape = run(start, ACTION.sprint | ACTION.breath, 20);
+  const breathChase = run(start, ACTION.breath, 20);
+  assert(groundEscape.z < breathChase.z - 8);
+  assert(groundEscape.stamina < breathChase.stamina);
+  assert(run(air, ACTION.sprint | ACTION.breath, 20).z < run(air, ACTION.breath, 20).z - 9);
+  const jink = move(air, { ...neutral(), side: -1, buttons: ACTION.evade }, GROWTH.hatchScale, STEP, 'ember', { tick: 1 });
+  assert(jink.vx < -5 && jink.mode === 'flight');
+  assert(jink.stamina < air.stamina);
+
+  const tree = obstacles.find(o => o.kind === 'pine' && terrainSlope(o.x, o.z) < .2)!;
+  const near = onGround(tree.x, tree.z + tree.radius + .93);
+  const stopped = run(near, ACTION.evade, EVASION.duration);
+  assert(stopped.z < near.z);
+  assert(stopped.z >= tree.z + tree.radius + MOTION.bodyRadius * GROWTH.hatchScale - .002);
 });

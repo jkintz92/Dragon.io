@@ -6,8 +6,8 @@ import { angleDelta, clamp } from '../../../../packages/shared/src/world.ts';
 export const bindings = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-  sprint: ['ShiftLeft', 'ShiftRight'], flight: ['KeyF'], glide: ['KeyC'],
-  breath: ['Space', 'Mouse0'], melee: ['KeyV', 'Mouse2'], tail: ['KeyZ'], buffet: ['KeyB'], interact: ['KeyE'], map: ['KeyM'], rest: ['KeyX'], scent: ['KeyQ'], roar: ['KeyR'], carry: ['KeyG']
+  sprint: ['ShiftLeft', 'ShiftRight'], flight: ['Space'], glide: ['KeyC'],
+  breath: ['Mouse0'], melee: ['KeyV', 'Mouse2'], tail: ['KeyZ'], buffet: ['KeyB'], interact: ['KeyE'], map: ['KeyM'], evade: ['ControlLeft'], scent: ['KeyQ'], roar: ['KeyR'], carry: ['KeyG']
 } as const;
 export type ControlAction = keyof typeof bindings;
 export type Bindings = Record<ControlAction, string[]>;
@@ -15,18 +15,29 @@ export function defaultBindings(): Bindings {
   return Object.fromEntries(Object.entries(bindings).map(([action, keys]) => [action, [...keys]])) as Bindings;
 }
 export function keyName(code: string) {
-  return code.replace(/^Key|^Digit/, '').replace('Left', '←').replace('Right', '→').replace('Up', '↑').replace('Down', '↓')
-    .replace('Shift←', 'Shift').replace('Arrow', '').replace('Mouse0', 'LMB').replace('Mouse2', 'RMB');
+  if (code === 'ControlLeft' || code === 'ControlRight') return code === 'ControlLeft' ? 'Left Ctrl' : 'Right Ctrl';
+  return code.replace(/^Shift(Left|Right)$/, 'Shift').replace(/^Key|^Digit/, '')
+    .replace('Left', '←').replace('Right', '→').replace('Up', '↑').replace('Down', '↓').replace('Arrow', '').replace('Mouse0', 'LMB').replace('Mouse2', 'RMB');
 }
-export const canBind = (key: string) => /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|Shift(Left|Right)|Backquote|Bracket(Left|Right))$/.test(key);
+export const canBind = (key: string) => /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|(Shift|Control)(Left|Right)|Backquote|Bracket(Left|Right))$/.test(key);
 export function loadBindings(): Bindings {
   const result = defaultBindings();
   try {
-    const stored = JSON.parse(localStorage.getItem('dragon-keymap-v1') ?? '{}') as Partial<Record<ControlAction, string>>;
+    const current = localStorage.getItem('dragon-keymap-v2');
+    const stored = JSON.parse(current ?? localStorage.getItem('dragon-keymap-v1') ?? '{}') as Partial<Record<ControlAction | 'rest', string>>;
+    if (!current) {
+      if (stored.breath === 'Space') delete stored.breath;
+      const spaceTaken = Object.entries(stored).some(([action, key]) => action !== 'flight' && key === 'Space');
+      if (spaceTaken) stored.flight ??= 'KeyF';
+      else if (stored.flight === 'KeyF') delete stored.flight;
+      if (stored.evade === 'KeyX') delete stored.evade;
+      if (stored.rest === 'KeyX') delete stored.rest;
+    }
     for (const action of Object.keys(bindings) as ControlAction[]) {
-      const code = stored[action];
+      const code = stored[action] ?? (action === 'evade' ? stored.rest : undefined);
       if (code && canBind(code)) {
-        result[action] = [code, ...result[action].slice(1).filter(value => value !== code)];
+        const alternatives: readonly string[] = action === 'breath' ? bindings.breath : result[action].slice(1);
+        result[action] = [code, ...alternatives.filter(value => value !== code)];
       }
     }
   } catch { return defaultBindings(); }
@@ -77,9 +88,13 @@ export class Controls {
         this.pause();
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey || !Object.values(this.keys).some(codes => codes.includes(e.code))) return;
+      const controlKey = e.code === 'ControlLeft' || e.code === 'ControlRight';
+      const dodging = this.keys.evade.some(key => key.startsWith('Control') && this.held.has(key));
+      const steering = (['forward', 'back', 'left', 'right', 'sprint'] as const).some(action => this.matches(action, e.code));
+      if (e.metaKey || e.altKey || (e.ctrlKey && !controlKey && !(dodging && steering))
+        || !Object.values(this.keys).some(codes => codes.includes(e.code))) return;
       e.preventDefault();
-      if (!e.repeat) for (const action of ['flight', 'rest', 'scent', 'roar', 'carry', 'tail', 'buffet'] as const) {
+      if (!e.repeat) for (const action of ['flight', 'evade', 'scent', 'roar', 'carry', 'tail', 'buffet'] as const) {
         if (this.matches(action, e.code)) this.queued |= ACTION[action];
       }
       this.held.add(e.code);
@@ -146,7 +161,7 @@ export class Controls {
   read(): Omit<Input, 'seq'> {
     const held = (action: keyof typeof bindings) => this.keys[action].some(key => this.held.has(key));
     let buttons = 0;
-    for (const action of ['sprint', 'glide', 'breath', 'melee', 'tail', 'buffet', 'interact', 'flight', 'rest', 'scent', 'roar', 'carry'] as const) {
+    for (const action of ['sprint', 'glide', 'breath', 'melee', 'tail', 'buffet', 'interact', 'flight', 'scent', 'roar', 'carry'] as const) {
       if (held(action)) buttons |= ACTION[action];
     }
     buttons |= this.queued;

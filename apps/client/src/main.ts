@@ -2,10 +2,10 @@ import { COMBAT, ISLAND, MOTION } from '../../../packages/shared/src/tuning.ts';
 import { LAVA, RIVERS, SHELTERS, THERMALS } from '../../../packages/shared/src/environment.ts';
 import { LAKES, NEEDS, REGION_IDS, REGIONS, SPECIES } from '../../../packages/shared/src/survival.ts';
 import type { Region } from '../../../packages/shared/src/survival.ts';
-import type { Cosmetic, GuestProfile, Rank, Recap } from '../../../packages/shared/src/protocol.ts';
+import type { Cosmetic, GuestProfile, Motion, Rank, Recap } from '../../../packages/shared/src/protocol.ts';
 import type { Palette } from '../../../packages/shared/src/tuning.ts';
 import type { Point } from '../../../packages/shared/src/world.ts';
-import { clamp, terrainHeight, waterLevel } from '../../../packages/shared/src/world.ts';
+import { angleDelta, clamp, terrainHeight, waterLevel } from '../../../packages/shared/src/world.ts';
 import { STEP } from '../../../packages/shared/src/movement.ts';
 import { canBind, Controls, defaultBindings, keyName, loadSettings } from './game/controls.ts';
 import type { ControlAction } from './game/controls.ts';
@@ -26,6 +26,7 @@ const sound = new IslandAudio();
 const mapPanel = element('map-panel');
 const lookoutControls = element('lookout-controls');
 const logoutMeter = element<HTMLProgressElement>('logout-meter');
+const threatCue = element('threat-cue'), recharge = element('evade-recharge');
 let guest: GuestProfile | undefined;
 let lastLookout: Point | undefined;
 let lastAudio = { breath: 0, bite: 0 };
@@ -46,6 +47,9 @@ const kg = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 for (const key of REGION_IDS) picker.add(new Option(REGIONS[key].name, key));
 const map = element<HTMLCanvasElement>('region-map');
 const mapContext = map.getContext('2d');
+const mapBase = document.createElement('canvas');
+mapBase.width = map.width;
+mapBase.height = map.height;
 const terrain = mapContext?.createImageData(map.width, map.height);
 const mapScale = ISLAND.extent * 2 / map.height, mapCenterX = map.width / 2, mapCenterZ = map.height / 2;
 if (terrain) {
@@ -59,6 +63,49 @@ if (terrain) {
       : height < water + 2 ? [183, 163, 116] : [79 + shade + gradient, 103 + shade * .65 + gradient, 66 + shade * .68 + gradient];
     terrain.data.set([...color, 255], index);
   }
+}
+if (terrain) mapBase.getContext('2d')?.putImageData(terrain, 0, 0);
+const minimap = element<HTMLCanvasElement>('minimap');
+const mini = minimap.getContext('2d');
+function drawMinimap(position: Motion) {
+  if (!mini) return;
+  const center = minimap.width / 2;
+  const zoom = minimap.width / 380;
+  const xAt = (x: number) => center + (x - position.x) * zoom;
+  const zAt = (z: number) => center + (z - position.z) * zoom;
+  mini.fillStyle = '#274d4e';
+  mini.fillRect(0, 0, minimap.width, minimap.height);
+  mini.drawImage(mapBase, xAt(-mapCenterX * mapScale), zAt(-mapCenterZ * mapScale),
+    map.width * mapScale * zoom, map.height * mapScale * zoom);
+  mini.strokeStyle = '#75abb0';
+  mini.lineCap = 'round';
+  mini.lineWidth = 2;
+  for (const river of RIVERS) {
+    mini.beginPath();
+    river.points.forEach(([x, z], i) => i ? mini.lineTo(xAt(x), zAt(z)) : mini.moveTo(xAt(x), zAt(z)));
+    mini.stroke();
+  }
+  for (const lake of LAKES) {
+    mini.beginPath();
+    mini.arc(xAt(lake.x), zAt(lake.z), 2.6, 0, Math.PI * 2);
+    mini.fillStyle = '#9ad9d7';
+    mini.fill();
+  }
+  mini.save();
+  mini.translate(center, center);
+  mini.rotate(position.yaw);
+  mini.beginPath();
+  mini.moveTo(0, -10);
+  mini.lineTo(6, 7);
+  mini.lineTo(0, 4);
+  mini.lineTo(-6, 7);
+  mini.closePath();
+  mini.fillStyle = '#fff0c5';
+  mini.strokeStyle = '#243229';
+  mini.lineWidth = 2;
+  mini.stroke();
+  mini.fill();
+  mini.restore();
 }
 function drawRegion(selected: Region) {
   element('region-map-caption').textContent = REGIONS[selected].name;
@@ -84,20 +131,26 @@ function describeChoices() {
 form.addEventListener('change', describeChoices);
 describeChoices();
 
+const rankColors: Record<Palette, string> = {
+  ember: '#f5a187', jade: '#aed18e', storm: '#9ab7ea', ash: '#bcb3c6', frost: '#e0f4fa'
+};
 function showRanks() {
   const rows = latestRanks.slice(0, rankOpen ? latestRanks.length : 10);
   const index = latestRanks.findIndex(row => row.id === ownId);
-  const key = JSON.stringify(rows.map(row => [row.id, kg.format(row.kg), row.stage])) + index + ownId;
+  const key = JSON.stringify(rows.map(row => [row.id, row.name, row.palette, row.ai, kg.format(row.kg)])) + index + ownId;
   if (key === rankingKey) return;
   rankingKey = key;
   rankList.replaceChildren(...rows.map(row => {
     const item = document.createElement('li');
+    const entry = document.createElement('div');
     const name = document.createElement('span');
-    name.textContent = row.name + (row.ai ? ' [AI]' : '') + ' · ' + SPECIES[row.palette].name;
+    name.textContent = row.name + (row.ai ? ' [AI]' : '');
+    name.style.setProperty('--dragon-color', rankColors[row.palette]);
     const score = document.createElement('small');
-    score.textContent = kg.format(row.kg) + ' kg · ' + row.stage;
+    score.textContent = kg.format(row.kg) + ' kg';
     item.classList.toggle('you', row.id === ownId);
-    item.append(name, score);
+    entry.append(name, score);
+    item.append(entry);
     return item;
   }));
   element('personal-rank').textContent = index >= 0 ? 'Your rank · #' + (index + 1) + ' of ' + latestRanks.length : '';
@@ -295,15 +348,16 @@ const network = new WorldClient({
       returnToLobby('Connection closed. Enter the island to try again.');
     }
   },
-  snapshot({ own, players, bots, ranks, actors, island }) {
+  snapshot({ own, ranks, actors, island }) {
+    drawMinimap(own.motion);
     const sky = island.sky;
     const badge = element('weather-indicator');
     badge.textContent = { clear: sky.phase > .54 ? '☾' : '☀', clouds: '☁', rain: '☂', mist: '≋', gusts: '↠', snow: '❄' }[sky.weather];
     badge.title = sky.weather;
     badge.setAttribute('aria-label', sky.weather);
     const signals = element('field-signals');
-    signals.hidden = !own.thermal && !own.shelter && !own.resting && !own.carrying;
-    signals.textContent = [own.resting ? 'Resting' : own.shelter ?? '', own.carrying ? 'Carrying prey' : '',
+    signals.hidden = !own.thermal && !own.shelter && !own.carrying;
+    signals.textContent = [own.shelter ?? '', own.carrying ? 'Carrying prey' : '',
       own.thermal > .8 ? 'Updraft' : ''].filter(Boolean).join(' · ');
     const wheel = element('scent-wheel'), key = JSON.stringify(own.scent);
     if (scentKey !== key) {
@@ -401,9 +455,7 @@ const network = new WorldClient({
     if (previousHealth !== null && own.health < previousHealth - .5) flash = .65;
     previousHealth = own.health;
     const mode = own.motion.mode;
-    element('mode').textContent = { ground: own.motion.crouched ? 'Crouching' : 'Grounded', flight: 'Powered flight', glide: 'Gliding', landing: 'Assisted landing', swim: 'Swimming' }[mode];
     element('flight-hint').textContent = { ground: 'Take off', flight: 'Land', glide: 'Land', landing: 'Cancel landing', swim: 'Take off' }[mode];
-    element('players').textContent = bots ? players + ' players · ' + bots + ' AI' : players + (players === 1 ? ' dragon online' : ' dragons online');
     element('edge').hidden = Math.hypot(own.motion.x, own.motion.z) < ISLAND.oceanLimit - 43;
   },
   defeat(recap, lookout) { showRecap(recap, lookout); },
@@ -589,7 +641,7 @@ for (const setting of [sense, fov, invert, shadows, resolution, volume, effects,
 
 const actions: Record<ControlAction, string> = {
   forward: 'Forward', back: 'Brake / back', left: 'Left', right: 'Right', sprint: 'Sprint',
-  flight: 'Takeoff / land', glide: 'Glide', breath: 'Breath', melee: 'Bite / dive strike', tail: 'Tail strike', buffet: 'Wing buffet', interact: 'Interact', map: 'Map', rest: 'Rest', scent: 'Scent', roar: 'Roar', carry: 'Carry / drop'
+  flight: 'Takeoff / land', glide: 'Glide', breath: 'Breath', melee: 'Bite / dive strike', tail: 'Tail strike', buffet: 'Wing buffet', interact: 'Interact', map: 'Map', evade: 'Directional dodge', scent: 'Scent', roar: 'Roar', carry: 'Carry / drop'
 };
 let binding: ControlAction | null = null;
 const keys = element('key-list');
@@ -611,7 +663,7 @@ function updateKeys() {
   }
 }
 function saveKeys() {
-  try { localStorage.setItem('dragon-keymap-v1', JSON.stringify(Object.fromEntries(Object.entries(controls.keys).map(([key, values]) => [key, values[0]])))); }
+  try { localStorage.setItem('dragon-keymap-v2', JSON.stringify(Object.fromEntries(Object.entries(controls.keys).map(([key, values]) => [key, values[0]])))); }
   catch { /* Remapping still works for this visit. */ }
 }
 window.addEventListener('keydown', event => {
@@ -619,12 +671,13 @@ window.addEventListener('keydown', event => {
   event.preventDefault();
   event.stopImmediatePropagation();
   if (event.code === 'Escape') { binding = null; keyStatus.textContent = 'Rebinding cancelled.'; return; }
-  if (!canBind(event.code) || event.ctrlKey || event.metaKey || event.altKey) { keyStatus.textContent = 'Choose an ordinary game key.'; return; }
+  if (!canBind(event.code) || (event.ctrlKey && !event.code.startsWith('Control')) || event.metaKey || event.altKey) { keyStatus.textContent = 'Choose an ordinary game key.'; return; }
   const conflict = (Object.keys(controls.keys) as ControlAction[]).find(action => action !== binding && controls.matches(action, event.code));
   if (conflict) { keyStatus.textContent = keyName(event.code) + ' is already used for ' + actions[conflict] + '.'; return; }
   const action = binding;
   binding = null;
-  controls.keys[action] = [event.code, ...controls.keys[action].slice(1).filter(code => code !== event.code)];
+  const alternatives = action === 'breath' ? defaultBindings().breath : controls.keys[action].slice(1);
+  controls.keys[action] = [event.code, ...alternatives.filter(code => code !== event.code)];
   controls.clear();
   saveKeys();
   updateKeys();
@@ -658,6 +711,22 @@ try {
     sound.update(settings, ready && network.own?.motion.mode !== 'ground', ready && firing, network.island?.sky);
     const drawInterval = document.hasFocus() && ready ? 0 : 1000 / 24;
     if (now - lastDraw >= drawInterval) {
+      const fight = network.own?.fight;
+      const threat = fight?.threat;
+      threatCue.hidden = !ready || !threat;
+      if (threat && ready) {
+        threatCue.dataset.state = threat.state;
+        threatCue.style.setProperty('--threat-turn', `${angleDelta(controls.yaw, threat.bearing)}rad`);
+      }
+      const dodge = fight?.evade;
+      if (dodge) {
+        const state = dodge.active ? 'active' : dodge.ready ? 'ready' : 'recovering';
+        if (state !== recharge.dataset.state) {
+          recharge.dataset.state = state;
+          recharge.setAttribute('aria-label', dodge.active ? 'Dodging' : dodge.ready ? 'Dodge ready' : 'Dodge unavailable');
+        }
+        recharge.style.setProperty('--evade-fill', `${dodge.recharge * 100}%`);
+      }
       const renderDt = Math.min(.1, (now - lastDraw) / 1000);
       view.draw(network.sample(now), network.food, network.own?.id, controls, renderDt, now / 1000, network.own, network.island);
       lastDraw = now;

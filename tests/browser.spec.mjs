@@ -71,9 +71,19 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   await a.page.bringToFront();
   if (await a.page.locator('#pause').isVisible()) await a.page.locator('#resume').click();
   const firstSky = a.last();
+  assert(Math.hypot(firstSky.own.motion.x - b.last().own.motion.x, firstSky.own.motion.z - b.last().own.motion.z) >= 36);
+  const mini = a.page.locator('#minimap');
+  await mini.waitFor({ state: 'visible' });
+  assert((await mini.boundingBox()).width <= 110);
+  assert.equal(await a.page.locator('#mode').count(), 0);
+  const beforeMap = await mini.evaluate(canvas => canvas.toDataURL());
+  assert.equal(await a.page.locator('#players').count(), 0);
+  assert.deepEqual(await a.page.locator('#ranking li small').allTextContents(), ['12 kg', '12 kg']);
+  const colors = await a.page.locator('#ranking li span').evaluateAll(names => names.map(name => getComputedStyle(name).color));
+  assert.notEqual(colors[0], colors[1]);
   assert.deepEqual(firstSky.island.sky, (await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === firstSky.tick))).island.sky);
-  await a.page.keyboard.press('x');
   const rested = await until(() => a.last().own.resting && a.last());
+  assert(!((await a.page.locator('#field-signals').textContent()) ?? '').includes('Resting'));
   const watchingRest = await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === rested.tick));
   assert(watchingRest.actors.find(actor => actor.id === a.id)?.resting);
   await a.page.keyboard.press('q');
@@ -81,8 +91,6 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   await a.page.locator('#scent-wheel').waitFor({ state: 'visible' });
   await a.page.keyboard.press('r');
   await until(() => b.last().island.roars.length > 0);
-  await a.page.keyboard.press('x');
-  await until(() => !a.last().own.resting);
   const baseline = a.last().own.motion;
   await a.page.locator('#breath-marker').waitFor({ state: 'visible' });
   await a.page.locator('#bite-marker').waitFor({ state: 'visible' });
@@ -93,7 +101,7 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   assert(await a.page.locator('#impact').isHidden());
   assert.equal(a.last().own.fight.breath.targetId, 'effigy-a');
   await a.page.screenshot({ path: resolve(out, 'dragon-combat-aim.png') });
-  await a.page.keyboard.down('Space');
+  await a.page.mouse.down();
   const fired = await until(() => {
     const m = a.last();
     return m.own.breathEnergy < 95 && m.actors.find(actor => actor.id === a.id)?.breath
@@ -106,7 +114,7 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   assert(fired.own.fight.hits.some(hit => hit.attack === 'breath' && hit.victim === 'effigy-a' && hit.amount > 0));
   console.log('Breath contact replicated and shown on the combat HUD');
   await a.page.screenshot({ path: resolve(out, 'dragon-breath.png') });
-  await a.page.keyboard.up('Space');
+  await a.page.mouse.up();
   const mirrored = await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === fired.tick));
   assert(mirrored.actors.find(actor => actor.id === a.id)?.breath);
   assert(mirrored.actors.find(actor => actor.id === 'effigy-a')?.hit > 0);
@@ -119,6 +127,7 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
     const m = a.last();
     return m.own.motion.vz === 0 && m.own.motion.z < baseline.z - 8 && m;
   });
+  assert.notEqual(await mini.evaluate(canvas => canvas.toDataURL()), beforeMap);
   const seen = await until(() => b.messages.find(m => m.type === 'snapshot' && m.tick === walked.tick));
   assert.equal(seen.actors.find(actor => actor.id === a.id)?.z, walked.own.motion.z);
   await a.page.keyboard.down('v');
@@ -128,7 +137,7 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   await a.page.keyboard.up('v');
   console.log('Ground movement and melee verified');
 
-  await a.page.keyboard.press('f');
+  await a.page.keyboard.press('Space');
   const launched = await until(() => a.last().own.motion.mode === 'flight' && a.last());
   await a.page.keyboard.down('c');
   const glided = await until(() => a.last().own.motion.mode === 'glide' && a.last());
@@ -138,7 +147,7 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   await a.page.screenshot({ path: resolve(out, 'dragon-flight.png') });
   await a.page.keyboard.up('c');
   if (a.last().own.motion.mode !== 'ground') {
-    await a.page.keyboard.press('f');
+    await a.page.keyboard.press('Space');
     await until(() => ['landing', 'ground'].includes(a.last().own.motion.mode));
     await until(() => a.last().own.motion.mode === 'ground');
   }
@@ -159,6 +168,17 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   await until(() => Math.abs(a.last().own.motion.vx) < .05);
   await a.page.keyboard.up('ArrowRight');
 
+  const dodgeStart = a.last();
+  await a.page.keyboard.down('d');
+  await a.page.keyboard.press('ControlLeft');
+  const dodge = await until(() => a.messages.find(m => m.tick > dodgeStart.tick && m.own?.fight.evade.active));
+  await a.page.keyboard.up('d');
+  assert(dodge.own.motion.vx > 3, 'side input directed the dodge');
+  const dodgeRemote = await until(() => b.messages.find(m => m.tick === dodge.tick));
+  assert(dodgeRemote.actors.find(actor => actor.id === a.id)?.evading);
+  await a.page.locator('#evade-recharge[data-state=recovering]').waitFor({ state: 'visible' });
+  await a.page.locator('#evade-recharge[data-state=ready]').waitFor({ state: 'visible' });
+
   await b.page.bringToFront();
   if (await b.page.locator('#pause').isVisible()) await b.page.locator('#resume').click();
   const second = b.last().own.motion.z;
@@ -169,13 +189,13 @@ test('two browser guests render and play the same island', { timeout: 220000 }, 
   const secondMove = b.last();
   const otherView = await until(() => a.messages.find(m => m.type === 'snapshot' && m.tick === secondMove.tick));
   assert.equal(otherView.actors.find(actor => actor.id === b.id)?.z, secondMove.own.motion.z);
-  await b.page.keyboard.press('f');
+  await b.page.keyboard.press('Space');
   await until(() => b.last().own.motion.mode === 'flight');
   await b.page.keyboard.down('c');
   await until(() => b.last().own.motion.mode === 'glide');
   await b.page.keyboard.up('c');
   if (b.last().own.motion.mode !== 'ground') {
-    await b.page.keyboard.press('f');
+    await b.page.keyboard.press('Space');
     await until(() => b.last().own.motion.mode === 'ground');
   }
 

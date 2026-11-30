@@ -73,3 +73,19 @@
 - Dragon rigs, collisions, and melee reach use 39% of their former world scale. Hatchling height is close to that of a goat. Mass, growth thresholds, health and movement tuning by age retain their previous values. Active and saved bodies derive the new scale from their stored nutrition.
 - Walk into vegetation below the dragon’s standing height to flatten it. Movement checks actual overlap and still respects terrain and rock collisions. Plants reuse the saved regrowth cycle.
 - Feeding checks bite distance to the nearby surface of forage or a carcass. A large carcass can be eaten from its edge. Consumption is 1.5× faster at the same growth stage, and the meter tracks the shared remaining food budget.
+
+## Combat escape and telegraphs
+
+| Decision | Reason |
+| --- | --- |
+| Reuse X for a directional dodge and make grounded rest automatic | The same input gives a ground dash or an air jink. It uses stamina, has a cooldown, and reduces direct breath damage during the dash. Shared prediction and the authority use the same collision rules. |
+| Give Shift priority over breath | Sprint and flight boost let a defender open distance. Charging and firing slow the attacker. The tail sweep can interrupt a close pursuer before breath damage resolves that tick. |
+| Use a mouth glow and directional chevron for windup | Warnings use the same cone and terrain checks as damage. Amber signals windup and red signals active breath. The chevron indicates direction even for an off-screen pursuer. |
+| Render the breath volume procedurally | A turbulent plume and moving embers use the authority's mouth position, direction, and visible reach. Existing species retain different breath colors and particle shapes. |
+
+## HUD, controls, and hatch spacing
+
+- Keep the HUD minimap north-up and centered on the local dragon. Draw the terrain, freshwater, and heading in the small map. The full map stays on M.
+- Use palette-colored names and a mass column in Island rank. Weather appears as an icon on the minimap.
+- Use Space for takeoff and landing, left mouse for breath, and Left Ctrl for dodge. Migrate saved defaults to the new layout and preserve custom bindings.
+- Give new hatches 36 m of horizontal room from nearby grounded players and 18 m from AI dragons under ordinary conditions. Keep the larger clearance around recent combat and fall back to other regions or a wider search when the normal hatch areas are crowded.

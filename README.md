@@ -30,16 +30,16 @@ Start in South Coast and look for rabbits in and around the meadow. Aim down tow
 | --- | --- |
 | WASD or arrow keys | Camera-relative motion on the ground, acceleration/brake and bank in air |
 | Mouse and wheel | Aim, steer, and adjust chase camera distance |
-| Shift | Sprint or boost |
-| F | Take off or toggle assisted landing |
+| Shift | Sprint on land or boost in flight. Takes priority over breath |
+| Space | Take off or toggle assisted landing |
 | Hold C | Crouch on the ground or glide in the air |
-| Space or left mouse | Sustained breath |
+| Left mouse | Charge briefly, then sustain breath |
 | Right mouse or V | Bite, or strike during a fast dive |
-| Z | Tail strike to the rear |
+| Z | Sweep behind you and interrupt a nearby dragon's breath |
 | B | Wing buffet, with a shove against smaller targets |
 | Hold E | Feed from remains or forage, or drink from reachable water |
 | G | Pick up or drop a small carcass |
-| X | Rest while stationary and grounded |
+| Left Ctrl | Dodge on land or in flight. Use a movement key to choose a direction |
 | Q | Pulse scent for a short-lived direction to nearby prey, carcasses or freshwater |
 | R | Roar audibly to nearby creatures and players |
 | Hold Tab | Show the full mass leaderboard |
@@ -48,9 +48,13 @@ Start in South Coast and look for rabbits in and around the meadow. Aim down tow
 
 The amber breath guides and blue bite arc show reach. A smaller marker on a creature shows the predicted contact point. A solid impact flash and an amber chip on the creature’s health bar show confirmed damage. The full rail represents maximum health. Damage numbers are optional in Flight controls and group repeated breath hits into a single readout. The bite ring fills during recovery. If pointer lock is unavailable, hold middle mouse and drag to aim. The settings include key rebinding, sensitivity, field of view, inversion, shadows, resolution, and master and effects volume. The island keeps running while the menu is open. The ringed basalt effigies on South Coast remain available for combat practice.
 
+A gold chevron points toward a dragon charging breath in your direction. It turns red when that breath can hit you. Dodge sideways to leave the cone, or hold Shift to open distance as the attacker slows. Dodge spends stamina and reduces direct breath damage during the burst. Its ring refills when the cooldown ends. If the attacker closes in behind you, press **Z** to deal damage and stop their breath long enough to get away.
+
 ### Explore the island
 
-Look for rising air streams and glide through them to climb and recover stamina. Walking or landing in deep water starts swimming. Head for a gentle bank or take off with F if you have enough stamina. Carrying prey slows you and occupies your mouth. Resting restores health faster with enough food and water, especially at natural nests. Crouch in dense brush or take a low rock passage to break line of sight.
+Look for rising air streams and glide through them to climb and recover stamina. Walking or landing in deep water starts swimming. Head for a gentle bank or take off with Space if you have enough stamina. Carrying prey slows you and occupies your mouth. Stop moving on dry ground after combat to rest automatically. Resting restores health faster with enough food and water, especially at natural nests. Crouch in dense brush or take a low rock passage to break line of sight.
+
+The north-up minimap shows nearby terrain, water, and your heading. Island rank uses dragon colors and shows mass in kilograms.
 
 The map shows permanent terrain and landmarks, freshwater, and your own position. Footprints and audible roars are local cues. The weather and 35-minute day follow the island clock. Walk into plants shorter than your dragon to flatten them. Knocked-down plants sprout again. Give the glowing cinder vents a wide berth.
 

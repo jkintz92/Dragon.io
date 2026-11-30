@@ -80,9 +80,12 @@
     </section>
     <section id="hud" aria-label="Dragon status" hidden>
       <div class="hud-top">
-        <div class="heading"><span class="crest" aria-hidden="true">◆</span><div><strong>Wild Island</strong><span id="mode">Grounded</span></div></div>
+        <div class="minimap">
+          <canvas id="minimap" width="192" height="192" aria-label="Local terrain and your dragon's heading"></canvas>
+          <span class="map-north" aria-hidden="true">N</span>
+          <i id="weather-indicator" role="img">☀</i>
+        </div>
         <div id="leaderboard" class="leaderboard"><strong>Island rank</strong><ol id="ranking"></ol><span id="personal-rank"></span></div>
-        <div class="presence"><i id="weather-indicator" role="img">☀</i><span></span> <span id="players">1 dragon online</span></div>
       </div>
       <div id="interaction" hidden><i aria-hidden="true"></i><kbd data-key="interact">E</kbd> <span id="interaction-text"></span>
         <div id="meal-detail" hidden>
@@ -95,6 +98,7 @@
       <div id="breath-marker" class="attack-marker" aria-hidden="true"></div>
       <div id="bite-marker" class="attack-marker" aria-hidden="true"></div>
       <div id="impact" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
+      <div id="threat-cue" role="img" aria-label="Incoming breath" hidden><i></i><i></i></div>
       <div id="scent-wheel" aria-label="Approximate scent directions" hidden></div>
       <div id="field-signals" aria-live="polite" hidden></div>
       <div id="logout-hud" hidden aria-label="Safe logout countdown"><progress id="logout-meter" max="15" value="0"></progress></div>
@@ -115,7 +119,7 @@
           <div><label for="stamina">Stamina</label><progress id="stamina" max="100" value="100"></progress></div>
           <div><label for="breath">Breath</label><progress id="breath" max="100" value="100"></progress></div>
         </div>
-        <div class="hints"><span><kbd>WASD</kbd> Move</span><span><kbd data-key="flight">F</kbd> <b id="flight-hint">Take off</b></span><span><kbd data-key="glide">C</kbd> Glide</span><span><kbd data-key="breath">Space</kbd> Breath</span><span><kbd data-key="melee">V</kbd> Bite</span><span><kbd data-key="interact">E</kbd> Feed / drink</span><span><kbd data-key="rest">X</kbd> Rest</span><span><kbd data-key="scent">Q</kbd> Scent</span><span><kbd data-key="carry">G</kbd> Carry</span><span><kbd data-key="map">M</kbd> Map</span><span><kbd>Tab</kbd> Rank</span><span><kbd>Esc</kbd> Menu</span></div>
+        <div class="hints"><span><kbd>WASD</kbd> Move</span><span><kbd data-key="sprint">Shift</kbd> Sprint / boost</span><span><kbd data-key="flight">Space</kbd> <b id="flight-hint">Take off</b></span><span><kbd data-key="glide">C</kbd> Glide</span><span><kbd data-key="breath">LMB</kbd> Breath</span><span><kbd data-key="melee">V</kbd> Bite</span><span><kbd data-key="interact">E</kbd> Feed / drink</span><span class="dodge-hint"><span id="evade-recharge" role="img" aria-label="Dodge ready"></span><kbd data-key="evade">Left Ctrl</kbd> Dodge</span><span><kbd data-key="tail">Z</kbd> Tail</span><span><kbd data-key="scent">Q</kbd> Scent</span><span><kbd data-key="carry">G</kbd> Carry</span><span><kbd data-key="map">M</kbd> Map</span><span><kbd>Tab</kbd> Rank</span><span><kbd>Esc</kbd> Menu</span></div>
       </div>
     </section>
     <section id="pause" class="veil" aria-labelledby="pause-title" hidden>
@@ -124,9 +128,10 @@
         <p class="description">The island stays live while this menu is open.</p>
         <div class="instructions">
           <p><kbd>WASD</kbd> or arrows to move, steer and brake. Hold <kbd>Shift</kbd> to sprint or boost.</p>
-          <p><kbd>F</kbd> takes off or assists landing. Hold <kbd>C</kbd> to glide. Aim with the mouse and zoom with the wheel.</p>
-          <p>Hold <kbd>Space</kbd> or left click for breath (amber diamond). Right click or <kbd>V</kbd> bites (blue circle). Green means a target is in reach. Bite during a fast dive for a dive strike. <kbd>Z</kbd> swings the tail behind you and <kbd>B</kbd> buffets smaller targets.</p>
-          <p><kbd>C</kbd> crouches on land. <kbd>X</kbd> rests, <kbd>Q</kbd> catches a scent, <kbd>R</kbd> roars, and <kbd>G</kbd> picks up or drops small prey.</p>
+          <p><kbd data-key="flight">Space</kbd> takes off or assists landing. Hold <kbd>C</kbd> to glide. Aim with the mouse and zoom with the wheel.</p>
+          <p>Hold <kbd data-key="breath">LMB</kbd> for breath (amber diamond). Right click or <kbd>V</kbd> bites (blue circle). Green means a target is in reach. Bite during a fast dive for a dive strike. <kbd>Z</kbd> sweeps behind you and interrupts breath and <kbd>B</kbd> buffets smaller targets.</p>
+          <p><kbd data-key="evade">Left Ctrl</kbd> dodges in your movement direction, on land or in the air. The chevron points toward incoming breath. Hold <kbd>Shift</kbd> to break off your own breath and accelerate.</p>
+          <p><kbd>C</kbd> crouches on land. <kbd>Q</kbd> catches a scent, <kbd>R</kbd> roars, and <kbd>G</kbd> picks up or drops small prey.</p>
           <p>Hold <kbd>E</kbd> near remains to feed or at a blue water ring to drink. You can drink while swimming. Hold <kbd>Tab</kbd> for the whole leaderboard.</p>
           <p>If mouse lock is unavailable, hold the middle mouse button and drag to aim.</p>
         </div>

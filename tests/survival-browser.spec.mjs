@@ -118,6 +118,11 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   assert.deepEqual(a.last().ranks, b.last().ranks);
   assert.equal(a.last().own.kg, 12);
   await focus(b);
+  if (b.last().own.motion.x < -25) {
+    // Use the clear north approach from the western South Coast hatch site.
+    await walk(b, { x: -34, z: 87 }, .7);
+    await walk(b, { x: -13, z: 87 }, 1.2);
+  }
   await walk(b, { x: 8, z: 94 }, 1.7);
   await focus(a);
   const rabbit = a.last().actors.filter(x => x.kind === 'rabbit').sort((x, y) =>
@@ -137,11 +142,15 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
       const d = distance(target, p);
       const scale = a.last().own.scale;
       await aim(a, target, Math.atan2(target.y + target.scale * 1.1 - p.y - 2.42 * scale, Math.max(1, d - 2.24 * scale)));
-      if (d < 14 && !firing) { await a.page.keyboard.down('Space'); firing = true; }
+      if (d < 14 && !firing) {
+        await a.page.keyboard.up('Shift');
+        await a.page.mouse.down();
+        firing = true;
+      }
       await sleep(115);
     }
   } finally {
-    await a.page.keyboard.up('Space');
+    await a.page.mouse.up();
     await a.page.keyboard.up('w');
     await a.page.keyboard.up('Shift');
   }
@@ -208,23 +217,31 @@ test('two browser guests hunt, share food, drink, grow, rank, die and rehatch', 
   await b.page.keyboard.up('e');
   console.log('Second dragon finished the carcass and drank by Coastwater');
 
+  // Fight on the meadow so the lake bank cannot occlude the test.
+  await walk(b, { x: 17, z: 105 }, 1);
+  await aim(b, { x: 29, z: 118 });
   await focus(a);
   await walk(a, { x: 6, z: 93 }, 3);
-  await walk(a, { x: 17, z: 103 }, 2.7);
-  await walk(a, { x: 20, z: 107 }, 1.2);
+  await walk(a, { x: 14, z: 102 }, .9);
   const bMotion = b.last().own.motion;
   const aMotion = a.last().own.motion, scale = a.last().own.scale;
   await aim(a, bMotion, Math.atan2(bMotion.y + b.last().own.scale * 1.25 - aMotion.y - scale * 2.42,
     Math.max(2, distance(aMotion, bMotion) - scale * 2.24)));
   await until(() => a.last().own.fight.breath.targetId === b.id, 'closer dragon is in breath reach');
   const deadlineAttack = Date.now() + 14000;
-  await a.page.keyboard.down('Space');
+  const beforeAttack = b.last();
+  await a.page.mouse.down();
   try {
+    const warning = await until(() => b.messages.find(m => m.tick > beforeAttack.tick && m.own?.fight.threat?.state === 'aim'), 'target gets a warning during windup');
+    assert.equal(warning.own.health, beforeAttack.own.health);
+    assert(Math.abs(angleDelta(warning.own.motion.yaw, warning.own.fight.threat.bearing)) > 2.2);
+    await b.page.locator('#threat-cue[data-state=fire]').waitFor({ state: 'visible' });
+    await b.page.screenshot({ path: 'artifacts/dragon-breath-warning.png' });
     while (!b.messages.some(m => m.type === 'defeat')) {
       assert(Date.now() < deadlineAttack, 'fire defeated the other dragon');
       await sleep(115);
     }
-  } finally { await a.page.keyboard.up('Space'); }
+  } finally { await a.page.mouse.up(); }
   const defeated = b.messages.find(m => m.type === 'defeat').recap;
   assert.equal(defeated.cause, 'combat');
   assert.equal(defeated.by, 'Aster');

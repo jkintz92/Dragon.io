@@ -112,6 +112,9 @@ export class Guests {
     life.utilityQueued = 0;
     life.strikeQueued = 0;
     life.strikeAt = -1;
+    life.breath = false;
+    life.breathCharge = 0;
+    life.breathLength = 0;
     guest.awayAt = this.arena.time;
     this.checkpoint();
   }

@@ -12,7 +12,7 @@ const health = await fetch(origin + '/health');
 assert(health.ok);
 const initial = await health.json();
 const protocol = initial.protocol;
-assert([2, 3, 4, 5, 6, 7].includes(protocol));
+assert([2, 3, 4, 5, 6, 7, 8].includes(protocol));
 const browser = await chromium.launch({ executablePath: browserPath, headless: true,
   args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
